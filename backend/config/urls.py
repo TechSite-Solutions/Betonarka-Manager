@@ -12,4 +12,12 @@ def health(request):
         return JsonResponse({"status": "unavailable"}, status=503)
     return JsonResponse({"status": "ok"})
 
-urlpatterns = [path("api/v1/health/", health)]
+from core import views
+
+urlpatterns = [
+    path("api/v1/health/", health),
+    path("api/v1/session/", views.session),
+    path("api/v1/session/login/", views.sign_in),
+    path("api/v1/session/logout/", views.sign_out),
+    path("api/v1/organizations/<uuid:organization_id>/", views.organization_detail),
+]
