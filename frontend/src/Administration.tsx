@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 
-type Member = { id: number; username: string; role: string; active: boolean; permissions: string[] };
+type Plant = {id:string;name:string};
+type Member = { id: number; username: string; role: string; active: boolean; permissions: string[]; all_plants:boolean; plant_ids:string[] };
 type Invitation = { id:string; username:string; role:string; expires_at:string; consumed:boolean; revoked:boolean };
 type Module = { key: string; enabled: boolean; requires: string[] };
 type Event = { id: number; actor: string; action: string; object_type: string; object_id: string; before: object; after: object; reason: string; created_at: string };
@@ -12,7 +13,10 @@ const modules: Record<string,string> = {crm:"Zákazníci",catalog:"Produkty",pri
 function Permissions({value,onChange}:{value:string[],onChange:(v:string[])=>void}) {
   return <fieldset><legend>Oprávnění</legend>{Object.entries(labels).map(([p,label])=><label key={p} style={{display:"block"}}><input type="checkbox" checked={value.includes(p)} onChange={e=>onChange(e.target.checked?[...value,p]:value.filter(x=>x!==p))}/>{label}</label>)}</fieldset>;
 }
-export function Administration({id,allowed,owner,request,onChanged}:{id:string,allowed:string[],owner:boolean,request:Request,onChanged:()=>void}) {
+function PlantScope({plants,all,ids,allowAll,onChange}:{plants:Plant[],all:boolean,ids:string[],allowAll:boolean,onChange:(all:boolean,ids:string[])=>void}) {
+  return <fieldset><legend>Přístup k betonárnám</legend>{allowAll&&<label><input type="checkbox" checked={all} onChange={e=>onChange(e.target.checked,[])}/> Všechny betonárny</label>}{!all&&plants.map(p=><label key={p.id} style={{display:"block"}}><input type="checkbox" checked={ids.includes(p.id)} onChange={e=>onChange(false,e.target.checked?[...ids,p.id]:ids.filter(x=>x!==p.id))}/>{p.name}</label>)}{!all&&!ids.length&&<p>Bez přístupu k betonárnám.</p>}</fieldset>;
+}
+export function Administration({id,allowed,owner,plants,request,onChanged}:{id:string,allowed:string[],owner:boolean,plants:Plant[],request:Request,onChanged:()=>void}) {
   const base="/api/v1/organizations/"+id+"/";
   const [members,setMembers]=useState<Member[]>([]);
   const [moduleStates,setModuleStates]=useState<Module[]>([]);
@@ -29,6 +33,10 @@ export function Administration({id,allowed,owner,request,onChanged}:{id:string,a
   const [role,setRole]=useState("staff");
   const [grants,setGrants]=useState<string[]>([]);
   const [edit,setEdit]=useState<Member|null>(null);
+  const [allPlants,setAllPlants]=useState(false);
+  const [plantIds,setPlantIds]=useState<string[]>([]);
+  const [scope,setScope]=useState<Member|null>(null);
+  const [scopeReason,setScopeReason]=useState("");
   const [reason,setReason]=useState("");
   const [moduleReason,setModuleReason]=useState("");
   const [plantName,setPlantName]=useState("");
@@ -52,8 +60,8 @@ export function Administration({id,allowed,owner,request,onChanged}:{id:string,a
   async function submit(e:FormEvent){
     e.preventDefault();setBusy(true);setError("");setToken("");
     try {
-      const result=await request<{token:string}>(base+"invitations/",{username,role:owner?role:"staff",permissions:owner?grants:[]});
-      setToken(result.token);setUsername("");setRole("staff");setGrants([]);setRevision(n=>n+1);
+      const result=await request<{token:string}>(base+"invitations/",{username,role:owner?role:"staff",permissions:owner?grants:[],all_plants:owner&&allPlants,plant_ids:allPlants&&owner?[]:plantIds});
+      setToken(result.token);setUsername("");setRole("staff");setGrants([]);setAllPlants(false);setPlantIds([]);setRevision(n=>n+1);
     } catch(e){setError(e instanceof Error?e.message:"Pozvánku nelze vytvořit.");}
     finally{setBusy(false);}
   }
@@ -65,19 +73,27 @@ export function Administration({id,allowed,owner,request,onChanged}:{id:string,a
     </form>}
     {can("members.manage")&&<section>
       <h3>Zaměstnanci</h3>
-      <div style={{overflowX:"auto"}}><table><thead><tr><th>Účet</th><th>Role</th><th>Stav</th><th>Akce</th></tr></thead><tbody>{members.map(m=><tr key={m.id}><td>{m.username}</td><td>{roles[m.role]}</td><td>{m.active?"Aktivní":"Blokovaný"}</td><td>{owner&&m.role!=="owner"&&<button disabled={busy} onClick={()=>{setEdit({...m});setReason("");}}>Upravit</button>}</td></tr>)}</tbody></table></div>
+      <div style={{overflowX:"auto"}}><table><thead><tr><th>Účet</th><th>Role</th><th>Stav</th><th>Betonárny</th><th>Akce</th></tr></thead><tbody>{members.map(m=><tr key={m.id}><td>{m.username}</td><td>{roles[m.role]}</td><td>{m.active?"Aktivní":"Blokovaný"}</td><td>{m.all_plants?"Všechny":m.plant_ids.map(id=>plants.find(p=>p.id===id)?.name??id).join(", ")||"Žádné"}</td><td>{owner&&m.role!=="owner"&&<><button disabled={busy} onClick={()=>{setEdit({...m});setReason("");setScope(null);}}>Upravit</button> <button disabled={busy} onClick={()=>{setScope({...m});setScopeReason("");setEdit(null);}}>Betonárny</button></>}</td></tr>)}</tbody></table></div>
       {edit&&<form onSubmit={e=>{e.preventDefault();void mutate("members/"+edit.id+"/",{active:edit.active,role:edit.role,permissions:edit.permissions,reason},()=>{setEdit(null);setReason("");});}}>
         <h4>Upravit: {edit.username}</h4>
         <label>Role <select value={edit.role} onChange={e=>setEdit({...edit,role:e.target.value})}><option value="staff">Zaměstnanec</option><option value="deputy">Zástupce</option></select></label>
         <label><input type="checkbox" checked={edit.active} onChange={e=>setEdit({...edit,active:e.target.checked})}/> Aktivní členství</label>
-        <Permissions value={edit.permissions} onChange={v=>setEdit({...edit,permissions:v})}/>
+        {edit.all_plants&&<Permissions value={edit.permissions} onChange={v=>setEdit({...edit,permissions:v})}/>}
         <label>Důvod změny <input required maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label>
         <button disabled={busy}>Uložit</button> <button type="button" onClick={()=>setEdit(null)}>Zrušit</button>
+      </form>}
+      {scope&&<form onSubmit={e=>{e.preventDefault();void mutate("members/"+scope.id+"/scope/",{all_plants:scope.all_plants,plant_ids:scope.plant_ids,reason:scopeReason},()=>{setScope(null);setScopeReason("");});}}>
+        <h4>Rozsah přístupu: {scope.username}</h4>
+        <PlantScope plants={plants} all={scope.all_plants} ids={scope.plant_ids} allowAll={true} onChange={(all,ids)=>setScope({...scope,all_plants:all,plant_ids:ids})}/>
+        <p>Pro omezení na jednotlivé betonárny nejprve odeberte oprávnění ke správě organizace.</p>
+        <label>Důvod změny <input required maxLength={500} value={scopeReason} onChange={e=>setScopeReason(e.target.value)}/></label>
+        <button disabled={busy}>Uložit rozsah</button> <button type="button" onClick={()=>setScope(null)}>Zrušit</button>
       </form>}
       <form onSubmit={submit} style={{display:"grid",gap:8,maxWidth:420}}>
         <h4>Pozvat zaměstnance</h4>
         <label>Uživatelské jméno <input value={username} required maxLength={150} onChange={e=>setUsername(e.target.value)}/></label>
-        {owner&&<><label>Role <select value={role} onChange={e=>setRole(e.target.value)}><option value="staff">Zaměstnanec</option><option value="deputy">Zástupce</option></select></label><Permissions value={grants} onChange={setGrants}/></>}
+        {owner&&<><label>Role <select value={role} onChange={e=>setRole(e.target.value)}><option value="staff">Zaměstnanec</option><option value="deputy">Zástupce</option></select></label>{allPlants&&<Permissions value={grants} onChange={setGrants}/>}</>}
+        <PlantScope plants={plants} all={owner&&allPlants} ids={plantIds} allowAll={owner} onChange={(all,ids)=>{setAllPlants(all);setPlantIds(ids);if(!all)setGrants([]);}}/>
         <button disabled={busy}>Vytvořit pozvánku</button>
       </form>
       {token&&<div role="status"><p>Jednorázový kód (platnost 24 hodin). Předejte jej osobně ověřenému zaměstnanci. Znovu se nezobrazí.</p><input readOnly value={token} aria-label="Kód pozvánky" style={{width:"100%"}}/><button onClick={()=>setToken("")}>Skrýt kód</button></div>}
