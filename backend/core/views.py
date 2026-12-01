@@ -1,11 +1,13 @@
 import json
 from django.contrib.auth import authenticate, login, logout
 from django.http import JsonResponse
+from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 from .models import Membership, Organization
 from .services import PERMISSIONS, has_permission, is_owner, membership_for
 
+@never_cache
 @require_GET
 @ensure_csrf_cookie
 def session(request):
@@ -17,6 +19,7 @@ def session(request):
             "role": m.role, "permissions": [p for p in sorted(PERMISSIONS) if has_permission(request.user, m.organization, p)]}
             for m in memberships]})
 
+@never_cache
 @require_POST
 @csrf_protect
 def sign_in(request):
