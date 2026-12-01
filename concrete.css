@@ -1,4 +1,4 @@
-/* Бетонарка: замовлення інтегровані в паперовий тижневий планер */
+/* Betonárka: objednávky integrované do papírového týdenního plánovače */
 .week-board .board-slot{height:53px}
 .week-board .board-weekend .board-slot{height:27px}
 .board-slot .board-cell{justify-content:flex-start;overflow-y:auto;scrollbar-width:thin;padding-top:3px;padding-right:2px}
