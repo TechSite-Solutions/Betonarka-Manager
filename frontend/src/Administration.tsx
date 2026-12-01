@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 type Member = { id: number; username: string; role: string; active: boolean; permissions: string[] };
+type Invitation = { id:string; username:string; role:string; expires_at:string; consumed:boolean; revoked:boolean };
 type Module = { key: string; enabled: boolean; requires: string[] };
 type Event = { id: number; actor: string; action: string; object_type: string; object_id: string; before: object; after: object; reason: string; created_at: string };
 type Audit = { events: Event[]; page: number; has_next: boolean };
@@ -23,7 +24,8 @@ export function Administration({id,allowed,owner,request,onChanged}:{id:string,a
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
   const [username,setUsername]=useState("");
-  const [password,setPassword]=useState("");
+  const [invitations,setInvitations]=useState<Invitation[]>([]);
+  const [token,setToken]=useState("");
   const [role,setRole]=useState("staff");
   const [grants,setGrants]=useState<string[]>([]);
   const [edit,setEdit]=useState<Member|null>(null);
@@ -35,7 +37,7 @@ export function Administration({id,allowed,owner,request,onChanged}:{id:string,a
     let cancelled=false;
     const run=async()=>{
       try{
-        if(can("members.manage")){const v=await request<{members:Member[]}>(base+"members/");if(!cancelled)setMembers(v.members);}
+        if(can("members.manage")){const v=await request<{members:Member[]}>(base+"members/");if(!cancelled)setMembers(v.members);const iv=await request<{invitations:Invitation[]}>(base+"invitations/");if(!cancelled)setInvitations(iv.invitations); }
         if(can("modules.manage")){const v=await request<{modules:Module[]}>(base+"modules/");if(!cancelled)setModuleStates(v.modules);}
         if(can("audit.view")){const v=await request<Audit>(base+"audit/?"+new URLSearchParams({actor,action,page:String(page)}));if(!cancelled)setAudit(v);}
       }catch(e){if(!cancelled)setError(e instanceof Error?e.message:"Načtení se nezdařilo.");}
@@ -47,7 +49,14 @@ export function Administration({id,allowed,owner,request,onChanged}:{id:string,a
     catch(e){setError(e instanceof Error?e.message:"Operaci nelze provést.");}
     finally{setBusy(false);}
   }
-  function submit(e:FormEvent){e.preventDefault();void mutate("members/",{username,password,role:owner?role:"staff",permissions:owner?grants:[]},()=>{setUsername("");setPassword("");setRole("staff");setGrants([]);});}
+  async function submit(e:FormEvent){
+    e.preventDefault();setBusy(true);setError("");setToken("");
+    try {
+      const result=await request<{token:string}>(base+"invitations/",{username,role:owner?role:"staff",permissions:owner?grants:[]});
+      setToken(result.token);setUsername("");setRole("staff");setGrants([]);setRevision(n=>n+1);
+    } catch(e){setError(e instanceof Error?e.message:"Pozvánku nelze vytvořit.");}
+    finally{setBusy(false);}
+  }
   return <section style={{borderTop:"1px solid #ccc",marginTop:24}}>
     <h2>Správa systému</h2>
     {error&&<p role="alert">{error}</p>}
@@ -66,12 +75,13 @@ export function Administration({id,allowed,owner,request,onChanged}:{id:string,a
         <button disabled={busy}>Uložit</button> <button type="button" onClick={()=>setEdit(null)}>Zrušit</button>
       </form>}
       <form onSubmit={submit} style={{display:"grid",gap:8,maxWidth:420}}>
-        <h4>Nový účet (lokální vývoj)</h4>
+        <h4>Pozvat zaměstnance</h4>
         <label>Uživatelské jméno <input value={username} required maxLength={150} onChange={e=>setUsername(e.target.value)}/></label>
-        <label>Heslo <input type="password" autoComplete="new-password" value={password} required minLength={12} onChange={e=>setPassword(e.target.value)}/></label>
         {owner&&<><label>Role <select value={role} onChange={e=>setRole(e.target.value)}><option value="staff">Zaměstnanec</option><option value="deputy">Zástupce</option></select></label><Permissions value={grants} onChange={setGrants}/></>}
-        <button disabled={busy}>Vytvořit účet</button>
+        <button disabled={busy}>Vytvořit pozvánku</button>
       </form>
+      {token&&<div role="status"><p>Jednorázový kód (platnost 24 hodin). Předejte jej osobně ověřenému zaměstnanci. Znovu se nezobrazí.</p><input readOnly value={token} aria-label="Kód pozvánky" style={{width:"100%"}}/><button onClick={()=>setToken("")}>Skrýt kód</button></div>}
+      <h4>Pozvánky</h4>{invitations.map(i=><div key={i.id}>{i.username} · {roles[i.role]} · {i.consumed?"Přijata":i.revoked?"Zrušena":new Date(i.expires_at).getTime()<=Date.now()?"Vypršela":"Čeká na přijetí"} {(!i.consumed&&!i.revoked)&&<button disabled={busy} onClick={()=>void mutate("invitations/"+i.id+"/revoke/",{})}>Zrušit</button>}</div>)}
     </section>}
     {can("modules.manage")&&<section><h3>Správa modulů</h3><p>Konfigurace budoucích funkcí, nikoli nasazené obchodní moduly.</p>
       <label>Důvod změny <input value={moduleReason} maxLength={500} onChange={e=>setModuleReason(e.target.value)}/></label>
