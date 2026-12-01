@@ -1,4 +1,4 @@
-# Vývoj ERP — Phase 0 / Phase 1A / Phase 1B
+# Vývoj ERP — Phase 0 / Phase 1A / Phase 1B / Phase 1C
 
 ## Lokální spuštění (pouze vývoj)
 Původní plánovač spustíte beze změny podle README.md. ERP je samostatný experimentální projekt na větvi feature/erp-foundation.
@@ -36,12 +36,19 @@ docker compose --env-file .env.erp -f docker-compose.erp.yml exec backend python
 Enter a unique strong password interactively. Sign in at http://localhost:5173. Do not share credentials. Organization owner is not a Django superuser. No public registration is exposed yet.
 
 ## Phase 1B — Správa systému (development only)
-Organization-scoped administration API and Czech UI: list up to 200 employees, create a NEW local user account, owner-only membership change with reason, create plants, toggle future module configuration with prerequisite validation, browse audit events by actor/action with pagination. Deputies with members.manage can create ordinary employees without grants, not deputies or privileged accounts. Existing accounts cannot be attached by username. Blocking membership revokes organization access, not global identity. The owner cannot be disabled or demoted via this interface. Passwords are hashed and excluded from responses/audit. This local onboarding is not a production invitation flow; employee-owned password setup, email verification and reset are still required. Use only synthetic data. Do not expose the development server.
+Organization-scoped administration API and Czech UI: list up to 200 employees, create a NEW local user account, owner-only membership change with reason, create plants, toggle future module configuration with prerequisite validation, browse audit events by actor/action with pagination. Deputies with members.manage can create ordinary employees without grants, not deputies or privileged accounts. Existing accounts cannot be attached by username. Blocking membership revokes organization access, not global identity. The owner cannot be disabled or demoted via this interface. Passwords are hashed and excluded from responses/audit. This local onboarding is superseded by invitations in Phase 1C; email verification and reset are still required. Use only synthetic data. Do not expose the development server.
+
+## Phase 1C — Pozvánky a audit
+- In Správa systému > Zaměstnanci > Pozvat zaměstnance, the owner (or authorized deputy for ordinary unprivileged staff) sets a username and permitted role/grants. The UI shows a single-use random code once, valid 24 hours. Deliver it privately to a verified employee; there is no email service yet.
+- Employee opens the logged-out app, selects Mám pozvánku, pastes the code, chooses and confirms a private password, then signs in. Codes travel only in POST bodies, are hashed in storage, are omitted from subsequent listing and audit, and are redeemable only while the issuer still holds the necessary authorization. The owner can revoke pending invitations.
+- Direct administrator-entered passwords via the old API are disabled by default; only explicitly enabled DEBUG test environments may use that path. No public registration or production password recovery yet.
+- PostgreSQL migration 0002 adds a row-level trigger that rejects UPDATE/DELETE of audit events. This is a safeguard against ordinary application mutations, not protection against a privileged database administrator, TRUNCATE, or a compromised infrastructure. Independent protected archival and separate least-privilege DB roles remain required.
+- Existing Phase 1A/B development databases can migrate forward to 0002. Preserve backups; do not drop volumes.
 
 ## Remaining Phase 1 gates
-- Invitation/acceptance, password reset and MFA, login rate limiting, secure production hosting and recovery.
+- Verified email invitations/delivery, password reset and MFA, login rate limiting, secure production hosting and recovery.
 - Plant-specific roles and delegations; currently all granted privileges are organization-wide.
-- Database-level append-only audit protection, independent archive and retention policy; current application API has no audit-edit endpoint.
+- Separate restricted database runtime role, independent audit archive and retention policy; row UPDATE/DELETE guard is installed, not absolute tamper protection.
 - Safe module dependency evolution and enforcement by actual business modules; flags are configuration only.
 - Browser end-to-end testing and concurrency coverage, backup/restore, production security review.
 - Preserve the original planner; integrate only after authorization and migration review.
