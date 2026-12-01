@@ -5,7 +5,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 from .models import Membership, Organization
-from .services import PERMISSIONS, has_permission, is_owner, membership_for
+from .services import PERMISSIONS, has_permission, is_owner, membership_for, visible_plants
 
 @never_cache
 @require_GET
@@ -44,6 +44,7 @@ def sign_out(request):
     logout(request)
     return JsonResponse({"authenticated": False})
 
+@never_cache
 @require_GET
 def organization_detail(request, organization_id):
     # Return 404 for unauthorized or nonexistent organization (no enumeration).
@@ -53,5 +54,5 @@ def organization_detail(request, organization_id):
     if org is None or membership_for(request.user, org) is None:
         return JsonResponse({"error": "Nenalezeno."}, status=404)
     return JsonResponse({"id": str(org.pk), "name": org.name,
-        "plants": [{"id": str(p.pk), "name": p.name} for p in org.plants.order_by("name")],
+        "plants": [{"id": str(p.pk), "name": p.name} for p in visible_plants(request.user, org).order_by("name")],
         "permissions": [p for p in sorted(PERMISSIONS) if has_permission(request.user, org, p)]})
