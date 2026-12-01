@@ -1,5 +1,6 @@
 """Tenant-scoped administration API. No public registration or global user search."""
 import json
+from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError
 from django.http import JsonResponse
@@ -70,6 +71,8 @@ def members(request, organization_id):
         if request.method == "GET":
             rows = org.memberships.select_related("user").prefetch_related("grants").order_by("user__username")[:200]
             return JsonResponse({"members": [member_json(m) for m in rows], "can_change": is_owner(request.user, org)})
+        if not (settings.DEBUG and getattr(settings, "ALLOW_LOCAL_ACCOUNT_CREATION", False)):
+            return JsonResponse({"error": "Použijte pozvánku pro nový účet."}, status=403)
         data = body(request)
         password = data.get("password")
         if not isinstance(password, str) or not password or len(password) > 256:
