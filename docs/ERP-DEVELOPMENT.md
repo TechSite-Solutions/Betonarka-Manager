@@ -1,4 +1,4 @@
-# Vývoj ERP — Phase 0 / Phase 1A / Phase 1B / Phase 1C
+# Vývoj ERP — Phase 0 / Phase 1A / Phase 1B / Phase 1C / Phase 1D
 
 ## Lokální spuštění (pouze vývoj)
 Původní plánovač spustíte beze změny podle README.md. ERP je samostatný experimentální projekt na větvi feature/erp-foundation.
@@ -45,9 +45,16 @@ Organization-scoped administration API and Czech UI: list up to 200 employees, c
 - PostgreSQL migration 0002 adds a row-level trigger that rejects UPDATE/DELETE of audit events. This is a safeguard against ordinary application mutations, not protection against a privileged database administrator, TRUNCATE, or a compromised infrastructure. Independent protected archival and separate least-privilege DB roles remain required.
 - Existing Phase 1A/B development databases can migrate forward to 0002. Preserve backups; do not drop volumes.
 
+## Phase 1D — Rozsah betonáren a ochrana přihlášení
+- The owner can assign all plants or a selected subset to each employee, including at invitation issuance. A newly invited employee without a selected plant sees none by default. Deputies may invite ordinary employees to selected plants but cannot grant all-plant access. Organization-level management grants require all-plant access; remove them before restricting the scope. The organization owner cannot be restricted. All scope changes are audited.
+- Migration 0003 preserves existing membership visibility (all plants). Review and narrow old memberships manually. Pre-0003 pending invitations receive no plant access; pending invitations carrying organization-wide grants must be revoked and reissued with explicit all-plant access. No real data should exist in the development database.
+- Organization detail now filters plants server-side. Future plant-specific business APIs must call require_plant_access and enforce the corresponding operation permission; the helper alone is not a full business authorization policy.
+- Persistent PostgreSQL login throttling: 5 attempts per IP/username pair, 30 accepted attempts per IP per 10-minute fixed window; invitation acceptance has a separate IP bucket. Successful attempts also count. No raw IP or username stored in the counters. The application uses REMOTE_ADDR, not untrusted forwarding headers. Behind Vite or a reverse proxy, this may group users together; configure trusted edge rate limiting, client IP handling, and counter cleanup before production.
+- Run tests after applying migration 0003. Use synthetic data only.
+
 ## Remaining Phase 1 gates
-- Verified email invitations/delivery, password reset and MFA, login rate limiting, secure production hosting and recovery.
-- Plant-specific roles and delegations; currently all granted privileges are organization-wide.
+- Verified email invitations/delivery, password reset and MFA, production-grade edge rate limiting and counter cleanup, secure production hosting and recovery.
+- Plant-scoped business-operation roles and delegation after domain modules are introduced; current plant scoping restricts visibility, with administrative grants organization-wide only.
 - Separate restricted database runtime role, independent audit archive and retention policy; row UPDATE/DELETE guard is installed, not absolute tamper protection.
 - Safe module dependency evolution and enforcement by actual business modules; flags are configuration only.
 - Browser end-to-end testing and concurrency coverage, backup/restore, production security review.
