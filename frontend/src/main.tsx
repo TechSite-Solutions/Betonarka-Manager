@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
+import { Administration } from "./Administration";
 
 type Organization = { id: string; name: string; role: string; permissions: string[] };
 type Session = { authenticated: boolean; username?: string; organizations?: Organization[] };
@@ -19,7 +20,10 @@ async function request<T>(url: string, data?: object): Promise<T> {
     headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
     body: JSON.stringify(data),
   });
-  if (!response.ok) throw new Error(String(response.status));
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(typeof body?.error === "string" ? body.error : "Požadavek se nezdařil (" + response.status + ").");
+  }
   return response.json() as Promise<T>;
 }
 function App() {
@@ -64,7 +68,12 @@ function App() {
     finally { setBusy(false); }
   }
   const member = session?.organizations?.find(o => o.id === selected);
-  return <main style={{maxWidth: 720, margin: "4rem auto", padding: "1rem", fontFamily: "system-ui, sans-serif"}}>
+  function refreshDetail() {
+    request<Detail>("/api/v1/organizations/" + selected + "/").then(value => {
+      if (value.id === selected) setDetail(value);
+    }).catch(() => setDetailError("Organizaci nelze načíst."));
+  }
+  return <main style={{maxWidth: 960, margin: "4rem auto", padding: "1rem", fontFamily: "system-ui, sans-serif"}}>
     <h1>Betonarka-Manager ERP</h1>
     <p>Vývojová verze · Jádro systému</p>
     {error && <p role="alert">{error}</p>}
@@ -89,9 +98,10 @@ function App() {
           <h3>Moje oprávnění</h3>
           <ul>{detail.permissions.map(p => <li key={p}>{permissionLabels[p] ?? p}</li>)}</ul>
         </section>}
+        {detail && detail.id === selected && member && detail.permissions.length > 0 && <Administration key={selected} id={selected} allowed={detail.permissions} owner={member.role === "owner"} request={request} onChanged={refreshDetail}/>}
       </>}
     <hr/>
-    <p>Správa pracovníků a obchodní moduly budou doplněny v dalších etapách. Nevkládejte skutečné údaje zákazníků.</p>
+    <p>Vývojová verze. Obchodní moduly zatím nejsou implementovány. Nevkládejte skutečné údaje zákazníků.</p>
   </main>;
 }
 createRoot(document.getElementById("root")!).render(<App />);
