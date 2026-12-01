@@ -12,7 +12,7 @@ from . import invitations
 
 def summary(i):
     return {"id": str(i.pk), "username": i.username, "role": i.role,
-        "permissions": i.permissions, "expires_at": i.expires_at.isoformat(),
+        "permissions": i.permissions, "all_plants":i.all_plants, "plant_ids":i.plant_ids, "expires_at": i.expires_at.isoformat(),
         "consumed": i.consumed_at is not None, "revoked": i.revoked_at is not None}
 
 @never_cache
@@ -31,7 +31,7 @@ def manage(request, organization_id):
             return JsonResponse({"invitations": [summary(i) for i in rows[:200]]})
         data = body(request)
         invitation, token = invitations.issue(request.user, org, string(data, "username", 150),
-            string(data, "role", 16), permissions(data))
+            string(data, "role", 16), permissions(data), all_plants=data.get("all_plants"), plant_ids=data.get("plant_ids", []))
         return JsonResponse({"invitation": summary(invitation), "token": token}, status=201)
     except (PermissionDenied, ValidationError, IntegrityError) as exc:
         return fail(exc)
