@@ -1,8 +1,9 @@
-from django.test import TestCase, Client
+from django.test import TestCase, Client, override_settings
 from django.contrib.auth import get_user_model
 from .models import Membership, AuditEvent
 from .services import create_organization, add_member
 
+@override_settings(DEBUG=True, ALLOW_LOCAL_ACCOUNT_CREATION=True)
 class AdministrationTests(TestCase):
     @classmethod
     def setUpTestData(cls):
