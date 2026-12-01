@@ -22,6 +22,7 @@ urlpatterns = [
     path("api/v1/organizations/<uuid:organization_id>/", views.organization_detail),
     path("api/v1/organizations/<uuid:organization_id>/members/", admin_views.members),
     path("api/v1/organizations/<uuid:organization_id>/members/<int:member_id>/", admin_views.member_change),
+    path("api/v1/organizations/<uuid:organization_id>/members/<int:member_id>/scope/", admin_views.member_scope),
     path("api/v1/organizations/<uuid:organization_id>/plants/", admin_views.plants),
     path("api/v1/organizations/<uuid:organization_id>/modules/", admin_views.modules),
     path("api/v1/organizations/<uuid:organization_id>/audit/", admin_views.audit),
