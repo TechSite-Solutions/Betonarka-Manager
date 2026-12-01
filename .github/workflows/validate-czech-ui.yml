@@ -1,0 +1,36 @@
+name: Validate Czech interface
+on:
+  push:
+    branches:
+      - feature/czech-interface
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate HTML, JS, Czech locale and storage compatibility
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          html = pathlib.Path('index.html').read_text(encoding='utf-8')
+          assert '<html lang="cs">' in html, 'HTML language must be cs'
+          assert "den-za-dnem-planner-v1" in html, 'Existing storage key must remain'
+          assert 'cs-CZ' in html, 'Czech locale not set'
+          assert not re.search(r'[\u0400-\u052f]', html), 'Untranslated Cyrillic UI text found'
+          assert html.count('id="rescheduleOrderForm"') == 1, 'Quick reschedule form missing'
+          assert html.count('id="orderForm"') == 1, 'Order form missing'
+          script = re.search(r'<script>(.*?)</script>', html, re.S)
+          assert script, 'Inline JavaScript not found'
+          pathlib.Path('/tmp/betonarka-ui.js').write_text(script.group(1), encoding='utf-8')
+          for path in ('weekboard.css', 'concrete.css', 'launcher.py', 'README.md'):
+              contents = pathlib.Path(path).read_text(encoding='utf-8')
+              assert not re.search(r'[\u0400-\u052f]', contents), f'Untranslated text in {path}'
+          print('Czech interface, storage and file checks OK')
+          PY
+          node --check /tmp/betonarka-ui.js
+          python3 -m py_compile launcher.py
