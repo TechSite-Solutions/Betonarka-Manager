@@ -26,6 +26,7 @@ class Membership(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="memberships")
     role = models.CharField(max_length=16, choices=Role.choices, default=Role.STAFF)
     active = models.BooleanField(default=True)
+    all_plants = models.BooleanField(default=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=["organization", "user"], name="unique_org_member")]
 
@@ -64,6 +65,8 @@ class Invitation(models.Model):
     username = models.CharField(max_length=150)
     role = models.CharField(max_length=16, choices=Membership.Role.choices, default=Membership.Role.STAFF)
     permissions = models.JSONField(default=list)
+    all_plants = models.BooleanField(default=False)
+    plant_ids = models.JSONField(default=list)
     token_digest = models.CharField(max_length=64, unique=True)
     created_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField()
@@ -71,3 +74,14 @@ class Invitation(models.Model):
     revoked_at = models.DateTimeField(null=True, blank=True)
     class Meta:
         ordering = ["-created_at"]
+
+class PlantAccess(models.Model):
+    membership = models.ForeignKey(Membership, on_delete=models.CASCADE, related_name="plant_access")
+    plant = models.ForeignKey(Plant, on_delete=models.PROTECT)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["membership", "plant"], name="unique_member_plant")]
+
+class AuthThrottle(models.Model):
+    key = models.CharField(primary_key=True, max_length=64, serialize=False)
+    window_start = models.DateTimeField(db_index=True)
+    attempts = models.PositiveIntegerField(default=0)
