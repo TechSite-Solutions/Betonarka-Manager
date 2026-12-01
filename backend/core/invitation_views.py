@@ -8,7 +8,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from .admin_views import scoped, body, string, permissions, fail
 from .models import Invitation
 from .services import require, is_owner
-from . import invitations
+from . import invitations, throttle
 
 def summary(i):
     return {"id": str(i.pk), "username": i.username, "role": i.role,
@@ -55,6 +55,8 @@ def revoke(request, organization_id, invitation_id):
 def accept(request):
     if request.user.is_authenticated:
         return JsonResponse({"error": "Nejprve se odhlaste."}, status=409)
+    if not throttle.allow(request, "invitation"):
+        return throttle.blocked()
     try:
         data = body(request)
         token = string(data, "token", 128)
