@@ -9,7 +9,7 @@ from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods, require_GET
 from .models import Organization, Membership, ModuleState, AuditEvent
 from .services import (membership_for, require, is_owner, create_staff_account,
-    change_member, create_plant, set_module, OPTIONAL_MODULES, MODULE_DEPENDENCIES)
+    change_member, create_plant, set_module, set_plant_scope, OPTIONAL_MODULES, MODULE_DEPENDENCIES)
 
 def scoped(request, organization_id):
     if not request.user.is_authenticated:
@@ -57,7 +57,7 @@ def fail(exc):
 
 def member_json(m):
     return {"id": m.pk, "username": m.user.username, "role": m.role,
-        "active": m.active, "permissions": sorted(g.permission for g in m.grants.all())}
+        "active": m.active, "all_plants": m.all_plants, "plant_ids": sorted(str(p.plant_id) for p in m.plant_access.all()), "permissions": sorted(g.permission for g in m.grants.all())}
 
 @never_cache
 @csrf_protect
@@ -69,7 +69,7 @@ def members(request, organization_id):
     try:
         require(request.user, org, "members.manage")
         if request.method == "GET":
-            rows = org.memberships.select_related("user").prefetch_related("grants").order_by("user__username")[:200]
+            rows = org.memberships.select_related("user").prefetch_related("grants", "plant_access").order_by("user__username")[:200]
             return JsonResponse({"members": [member_json(m) for m in rows], "can_change": is_owner(request.user, org)})
         if not (settings.DEBUG and getattr(settings, "ALLOW_LOCAL_ACCOUNT_CREATION", False)):
             return JsonResponse({"error": "Použijte pozvánku pro nový účet."}, status=403)
@@ -158,4 +158,19 @@ def audit(request, organization_id):
             "reason": a.reason, "created_at": a.created_at.isoformat()} for a in events[:50]],
             "page": page, "has_next": len(events) > 50})
     except (PermissionDenied, ValidationError) as exc:
+        return fail(exc)
+
+@never_cache
+@csrf_protect
+@require_http_methods(["POST"])
+def member_scope(request, organization_id, member_id):
+    org, error = scoped(request, organization_id)
+    if error is not None:
+        return error
+    try:
+        data = body(request)
+        member = set_plant_scope(request.user, org, member_id, boolean(data, "all_plants"),
+            data.get("plant_ids", []), string(data, "reason", 500))
+        return JsonResponse(member_json(member))
+    except (PermissionDenied, ValidationError, IntegrityError) as exc:
         return fail(exc)
