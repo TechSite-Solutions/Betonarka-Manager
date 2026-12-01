@@ -1,4 +1,4 @@
-# Vývoj ERP — Phase 0 / Phase 1A
+# Vývoj ERP — Phase 0 / Phase 1A / Phase 1B
 
 ## Lokální spuštění (pouze vývoj)
 Původní plánovač spustíte beze změny podle README.md. ERP je samostatný experimentální projekt na větvi feature/erp-foundation.
@@ -35,5 +35,13 @@ docker compose --env-file .env.erp -f docker-compose.erp.yml exec backend python
 ```
 Enter a unique strong password interactively. Sign in at http://localhost:5173. Do not share credentials. Organization owner is not a Django superuser. No public registration is exposed yet.
 
-## Next: Phase 1B
-Secure account invitations and owner/deputy administration API/UI; plant-scoped roles and delegation, audit browsing and export restrictions, module dependencies, security tests (including CSRF, concurrency and cross-tenant access), password reset, rate limiting, MFA and recovery review. Then integrate the existing planner through authorized APIs and reviewed migration preview. No deployment until production readiness review.
+## Phase 1B — Správa systému (development only)
+Organization-scoped administration API and Czech UI: list up to 200 employees, create a NEW local user account, owner-only membership change with reason, create plants, toggle future module configuration with prerequisite validation, browse audit events by actor/action with pagination. Deputies with members.manage can create ordinary employees without grants, not deputies or privileged accounts. Existing accounts cannot be attached by username. Blocking membership revokes organization access, not global identity. The owner cannot be disabled or demoted via this interface. Passwords are hashed and excluded from responses/audit. This local onboarding is not a production invitation flow; employee-owned password setup, email verification and reset are still required. Use only synthetic data. Do not expose the development server.
+
+## Remaining Phase 1 gates
+- Invitation/acceptance, password reset and MFA, login rate limiting, secure production hosting and recovery.
+- Plant-specific roles and delegations; currently all granted privileges are organization-wide.
+- Database-level append-only audit protection, independent archive and retention policy; current application API has no audit-edit endpoint.
+- Safe module dependency evolution and enforcement by actual business modules; flags are configuration only.
+- Browser end-to-end testing and concurrency coverage, backup/restore, production security review.
+- Preserve the original planner; integrate only after authorization and migration review.
