@@ -3,7 +3,8 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
-from .models import AuditEvent, Grant, Membership, ModuleState, Organization, Plant
+from uuid import UUID
+from .models import AuditEvent, Grant, Membership, ModuleState, Organization, Plant, PlantAccess
 
 PERMISSIONS = frozenset({"plants.manage", "members.manage", "modules.manage", "audit.view"})
 OPTIONAL_MODULES = frozenset({"crm", "catalog", "pricing", "orders", "dispatch", "transport", "production", "inventory", "invoicing", "payments", "documents", "shop", "analytics", "integrations", "employees"})
@@ -32,7 +33,7 @@ def has_permission(user, organization, permission):
     if is_owner(user, organization):
         return True
     member = membership_for(user, organization)
-    return bool(member and member.role != Membership.Role.OWNER and member.grants.filter(permission=permission).exists())
+    return bool(member and member.all_plants and member.role != Membership.Role.OWNER and member.grants.filter(permission=permission).exists())
 
 def require(user, organization, permission):
     if not has_permission(user, organization, permission):
@@ -55,7 +56,7 @@ def create_organization(owner, name):
     return org
 
 @transaction.atomic
-def add_member(actor, org, user, role=Membership.Role.STAFF, permissions=()):
+def add_member(actor, org, user, role=Membership.Role.STAFF, permissions=(), *, all_plants=True, plant_ids=()):
     org = Organization.objects.select_for_update().get(pk=org.pk)
     require(actor, org, "members.manage")
     permissions = set(permissions)
@@ -67,9 +68,11 @@ def add_member(actor, org, user, role=Membership.Role.STAFF, permissions=()):
             raise PermissionDenied("Delegování vyžaduje souhlas majitele.")
     if Membership.objects.filter(organization=org, user=user).exists():
         raise ValidationError("Členství již existuje.")
-    member = Membership.objects.create(organization=org, user=user, role=role)
+    plant_ids = validate_plant_scope(org, all_plants, plant_ids, permissions)
+    member = Membership.objects.create(organization=org, user=user, role=role, all_plants=all_plants)
+    PlantAccess.objects.bulk_create([PlantAccess(membership=member, plant_id=p) for p in plant_ids])
     Grant.objects.bulk_create([Grant(membership=member, permission=p) for p in sorted(permissions)])
-    _audit(org, actor, "membership.created", member, after={"role": role, "permissions": sorted(permissions)})
+    _audit(org, actor, "membership.created", member, after={"role": role, "permissions": sorted(permissions), "all_plants": all_plants, "plant_ids": plant_ids})
     return member
 
 @transaction.atomic
@@ -87,6 +90,8 @@ def change_member(actor, org, member_id, *, active, role, permissions, reason):
         raise PermissionDenied("Účet majitele nelze touto operací změnit.")
     if role not in {Membership.Role.STAFF, Membership.Role.DEPUTY} or not permissions <= PERMISSIONS:
         raise ValidationError("Neplatná role nebo oprávnění.")
+    if not member.all_plants and permissions:
+        raise ValidationError("Oprávnění pro správu organizace vyžadují přístup ke všem betonárnám.")
     before = {"active": member.active, "role": member.role, "permissions": sorted(member.grants.values_list("permission", flat=True))}
     member.active = active
     member.role = role
@@ -126,7 +131,7 @@ def set_module(actor, org, key, enabled, reason):
     return state
 
 @transaction.atomic
-def create_staff_account(actor, org, username, password, role, permissions):
+def create_staff_account(actor, org, username, password, role, permissions, *, all_plants=True, plant_ids=()):
     """Local onboarding for a NEW account. Never attach an existing account by name."""
     org = Organization.objects.select_for_update().get(pk=org.pk)
     require(actor, org, "members.manage")
@@ -140,4 +145,55 @@ def create_staff_account(actor, org, username, password, role, permissions):
     validate_password(password, user)
     user.set_password(password)
     user.save()
-    return add_member(actor, org, user, role, permissions)
+    return add_member(actor, org, user, role, permissions, all_plants=all_plants, plant_ids=plant_ids)
+
+def validate_plant_scope(org, all_plants, plant_ids, permissions=()):
+    if type(all_plants) is not bool or not isinstance(plant_ids, (list, tuple)) or len(plant_ids)>200:
+        raise ValidationError("Neplatný rozsah betonáren.")
+    try:
+        ids = sorted({str(UUID(str(p))) for p in plant_ids})
+    except (ValueError, TypeError, AttributeError):
+        raise ValidationError("Neplatná betonárna.")
+    if all_plants and ids:
+        raise ValidationError("Vyberte všechny nebo jednotlivé betonárny.")
+    if not all_plants and permissions:
+        raise ValidationError("Správa organizace vyžaduje přístup ke všem betonárnám.")
+    if org.plants.filter(pk__in=ids).count()!=len(ids):
+        raise ValidationError("Neplatná betonárna.")
+    return ids
+
+def visible_plants(user, org):
+    member = membership_for(user, org)
+    if not member:
+        return org.plants.none()
+    if member.all_plants or is_owner(user, org):
+        return org.plants.all()
+    return org.plants.filter(pk__in=member.plant_access.values_list("plant_id", flat=True))
+
+def require_plant_access(user, org, plant_id):
+    plant = visible_plants(user, org).filter(pk=plant_id).first()
+    if plant is None:
+        raise PermissionDenied("Betonárna není dostupná.")
+    return plant
+
+@transaction.atomic
+def set_plant_scope(actor, org, member_id, all_plants, plant_ids, reason):
+    org = Organization.objects.select_for_update().get(pk=org.pk)
+    if not is_owner(actor, org):
+        raise PermissionDenied("Pouze majitel může měnit rozsah.")
+    if not reason.strip():
+        raise ValidationError("Důvod změny je povinný.")
+    member = Membership.objects.select_for_update().filter(organization=org, pk=member_id).first()
+    if member is None:
+        raise ValidationError("Člen nenalezen.")
+    if member.user_id == org.owner_id or member.role == Membership.Role.OWNER:
+        raise PermissionDenied("Rozsah majitele nelze změnit.")
+    ids = validate_plant_scope(org, all_plants, plant_ids, list(member.grants.values_list("permission",flat=True)))
+    before = {"all_plants":member.all_plants,"plant_ids":sorted(str(p) for p in member.plant_access.values_list("plant_id",flat=True))}
+    member.all_plants = all_plants
+    member.save(update_fields=["all_plants"])
+    member.plant_access.all().delete()
+    PlantAccess.objects.bulk_create([PlantAccess(membership=member,plant_id=p) for p in ids])
+    _audit(org, actor, "membership.plant_scope_changed", member, before=before,
+        after={"all_plants":all_plants,"plant_ids":ids}, reason=reason)
+    return member
