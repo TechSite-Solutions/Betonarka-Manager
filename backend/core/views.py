@@ -1,0 +1,54 @@
+import json
+from django.contrib.auth import authenticate, login, logout
+from django.http import JsonResponse
+from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
+from django.views.decorators.http import require_GET, require_POST
+from .models import Membership, Organization
+from .services import PERMISSIONS, has_permission, is_owner, membership_for
+
+@require_GET
+@ensure_csrf_cookie
+def session(request):
+    if not request.user.is_authenticated:
+        return JsonResponse({"authenticated": False})
+    memberships = Membership.objects.filter(user=request.user, active=True).select_related("organization").order_by("organization__name")
+    return JsonResponse({"authenticated": True, "username": request.user.get_username(),
+        "organizations": [{"id": str(m.organization_id), "name": m.organization.name,
+            "role": m.role, "permissions": [p for p in sorted(PERMISSIONS) if has_permission(request.user, m.organization, p)]}
+            for m in memberships]})
+
+@require_POST
+@csrf_protect
+def sign_in(request):
+    if request.user.is_authenticated:
+        return JsonResponse({"error": "Již jste přihlášeni."}, status=409)
+    try:
+        data = json.loads(request.body)
+        username, password = data["username"], data["password"]
+        if not isinstance(username, str) or not isinstance(password, str):
+            raise ValueError()
+    except (ValueError, KeyError, TypeError, UnicodeDecodeError):
+        return JsonResponse({"error": "Neplatné přihlašovací údaje."}, status=400)
+    user = authenticate(request, username=username, password=password)
+    if user is None:
+        return JsonResponse({"error": "Neplatné přihlašovací údaje."}, status=401)
+    login(request, user)
+    return JsonResponse({"authenticated": True})
+
+@require_POST
+@csrf_protect
+def sign_out(request):
+    logout(request)
+    return JsonResponse({"authenticated": False})
+
+@require_GET
+def organization_detail(request, organization_id):
+    # Return 404 for unauthorized or nonexistent organization (no enumeration).
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Přihlášení je vyžadováno."}, status=401)
+    org = Organization.objects.filter(pk=organization_id).first()
+    if org is None or membership_for(request.user, org) is None:
+        return JsonResponse({"error": "Nenalezeno."}, status=404)
+    return JsonResponse({"id": str(org.pk), "name": org.name,
+        "plants": [{"id": str(p.pk), "name": p.name} for p in org.plants.order_by("name")],
+        "permissions": [p for p in sorted(PERMISSIONS) if has_permission(request.user, org, p)]})
