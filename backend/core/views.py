@@ -1,4 +1,5 @@
 import json
+from . import throttle
 from django.contrib.auth import authenticate, login, logout
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
@@ -26,12 +27,16 @@ def sign_in(request):
     if request.user.is_authenticated:
         return JsonResponse({"error": "Již jste přihlášeni."}, status=409)
     try:
+        if len(request.body) > 16000:
+            raise ValueError()
         data = json.loads(request.body)
         username, password = data["username"], data["password"]
-        if not isinstance(username, str) or not isinstance(password, str):
+        if not isinstance(username, str) or not isinstance(password, str) or len(username)>150 or len(password)>256:
             raise ValueError()
     except (ValueError, KeyError, TypeError, UnicodeDecodeError):
         return JsonResponse({"error": "Neplatné přihlašovací údaje."}, status=400)
+    if not throttle.allow(request, "login", username):
+        return throttle.blocked()
     user = authenticate(request, username=username, password=password)
     if user is None:
         return JsonResponse({"error": "Neplatné přihlašovací údaje."}, status=401)
