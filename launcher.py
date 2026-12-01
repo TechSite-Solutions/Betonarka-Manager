@@ -1,4 +1,4 @@
-"""Локальний запуск записника з постійною адресою http://127.0.0.1:8765/ ."""
+"""Místní spuštění aplikace Betonárka na adrese http://127.0.0.1:8765/."""
 from functools import partial
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
@@ -14,13 +14,13 @@ def main():
     try:
         server = ThreadingHTTPServer(("127.0.0.1", PORT), handler)
     except OSError as exc:
-        print(f"Не вдалося запустити локальний сервер на порту {PORT}: {exc}")
-        print("Можливо, застосунок уже запущено. Перевірте http://127.0.0.1:8765/")
+        print(f"Nepodařilo se spustit místní server na portu {PORT}: {exc}")
+        print("Aplikace již možná běží. Zkontrolujte http://127.0.0.1:8765/")
         return
     url = f"http://127.0.0.1:{PORT}/"
-    print("День за днем — планувальник")
-    print("Відкрийте", url)
-    print("Щоб зупинити сервер, натисніть Ctrl+C або закрийте це вікно.")
+    print("Betonárka — týdenní plán")
+    print("Otevřete", url)
+    print("Server ukončíte klávesami Ctrl+C nebo zavřením tohoto okna.")
     Timer(0.7, lambda: webbrowser.open(url)).start()
     try:
         server.serve_forever()
