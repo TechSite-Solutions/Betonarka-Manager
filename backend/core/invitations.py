@@ -26,6 +26,8 @@ def issue(actor, org, username, role, permissions, *, all_plants=None, plant_ids
     validate_grant(actor, org, role, permissions)
     if all_plants is None:
         all_plants = bool(permissions)
+    if all_plants and not is_owner(actor, org):
+        raise PermissionDenied("Přístup ke všem betonárnám uděluje majitel.")
     plant_ids = validate_plant_scope(org, all_plants, plant_ids, permissions)
     username = username.strip()
     UnicodeUsernameValidator()(username)
@@ -73,6 +75,8 @@ def accept(token, password):
     # Recheck inviter's present authority; revocation of management rights invalidates redemption.
     try:
         validate_grant(invitation.created_by, org, invitation.role, invitation.permissions)
+        if invitation.all_plants and not is_owner(invitation.created_by, org):
+            raise PermissionDenied()
     except PermissionDenied as exc:
         raise ValidationError("Pozvánka již není platná.") from exc
     member = create_staff_account(invitation.created_by, org, invitation.username, password,
