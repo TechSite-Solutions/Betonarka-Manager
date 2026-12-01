@@ -1,4 +1,4 @@
-/* Головна сторінка — тижневий планувальник у стилі паперового настільного аркуша */
+/* Hlavní stránka — týdenní plánovač ve stylu papírového stolního rozvrhu */
 body.week-open .main{max-width:none;width:calc(100% - 190px);padding:20px 17px 35px}
 body.week-open .sidebar{width:190px;flex:none;padding:20px 10px}
 body.week-open .top{margin-bottom:15px}
