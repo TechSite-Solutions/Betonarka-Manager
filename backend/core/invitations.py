@@ -8,7 +8,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 from .models import Invitation, Membership, Organization
-from .services import PERMISSIONS, _audit, create_staff_account, is_owner, require
+from .services import PERMISSIONS, _audit, create_staff_account, is_owner, require, validate_plant_scope
 
 def digest(token):
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
@@ -21,9 +21,12 @@ def validate_grant(actor, org, role, permissions):
         raise PermissionDenied("Delegování vyžaduje souhlas majitele.")
 
 @transaction.atomic
-def issue(actor, org, username, role, permissions):
+def issue(actor, org, username, role, permissions, *, all_plants=None, plant_ids=()):
     org = Organization.objects.select_for_update().get(pk=org.pk)
     validate_grant(actor, org, role, permissions)
+    if all_plants is None:
+        all_plants = bool(permissions)
+    plant_ids = validate_plant_scope(org, all_plants, plant_ids, permissions)
     username = username.strip()
     UnicodeUsernameValidator()(username)
     if not username or len(username) > 150 or get_user_model().objects.filter(username__iexact=username).exists():
@@ -34,11 +37,11 @@ def issue(actor, org, username, role, permissions):
         raise ValidationError("Platná pozvánka již existuje. Nejprve ji zrušte.")
     token = secrets.token_urlsafe(32)
     invitation = Invitation.objects.create(organization=org, created_by=actor, username=username,
-        role=role, permissions=sorted(set(permissions)), token_digest=digest(token),
+        role=role, permissions=sorted(set(permissions)), all_plants=all_plants, plant_ids=plant_ids, token_digest=digest(token),
         expires_at=now + timedelta(hours=24))
     _audit(org, actor, "invitation.created", invitation, after={
         "username": username, "role": role, "permissions": invitation.permissions,
-        "expires_at": invitation.expires_at.isoformat()})
+        "all_plants": all_plants, "plant_ids": plant_ids, "expires_at": invitation.expires_at.isoformat()})
     return invitation, token
 
 @transaction.atomic
@@ -73,7 +76,7 @@ def accept(token, password):
     except PermissionDenied as exc:
         raise ValidationError("Pozvánka již není platná.") from exc
     member = create_staff_account(invitation.created_by, org, invitation.username, password,
-        invitation.role, invitation.permissions)
+        invitation.role, invitation.permissions, all_plants=invitation.all_plants, plant_ids=invitation.plant_ids)
     invitation.consumed_at = timezone.now()
     invitation.save(update_fields=["consumed_at"])
     _audit(org, member.user, "invitation.accepted", invitation, after={"membership_id": member.pk})
