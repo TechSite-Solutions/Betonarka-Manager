@@ -30,6 +30,11 @@ function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [inviteMode, setInviteMode] = useState(false);
+  const [inviteToken, setInviteToken] = useState("");
+  const [invitePassword, setInvitePassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState("");
@@ -61,6 +66,17 @@ function App() {
     } catch { setError("Přihlášení se nezdařilo. Ověřte údaje a připojení."); }
     finally { setBusy(false); }
   }
+  async function acceptInvitation(event: FormEvent) {
+    event.preventDefault();setError("");setNotice("");
+    if(invitePassword!==confirmation){setError("Hesla se neshodují.");return;}
+    setBusy(true);
+    try {
+      await request("/api/v1/invitations/accept/",{token:inviteToken,password:invitePassword});
+      setInviteMode(false);setInviteToken("");setInvitePassword("");setConfirmation("");
+      setNotice("Pozvánka přijata. Přihlaste se svým uživatelským jménem a heslem.");
+    } catch(e){setError(e instanceof Error?e.message:"Pozvánku nelze přijmout.");}
+    finally{setBusy(false);}
+  }
   async function signOut() {
     setBusy(true); setError("");
     try { await request("/api/v1/session/logout/", {}); await refresh(); }
@@ -77,12 +93,21 @@ function App() {
     <h1>Betonarka-Manager ERP</h1>
     <p>Vývojová verze · Jádro systému</p>
     {error && <p role="alert">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
     {!session ? <p role="status">Načítání relace…</p> : !session.authenticated ?
-      <form onSubmit={signIn} style={{display: "grid", gap: 12, maxWidth: 400}}>
+      inviteMode ? <form onSubmit={acceptInvitation} style={{display:"grid",gap:12,maxWidth:400}}>
+        <h2>Přijmout pozvánku</h2>
+        <label>Kód pozvánky<input autoComplete="off" value={inviteToken} required maxLength={128} onChange={e=>setInviteToken(e.target.value)}/></label>
+        <label>Nové heslo<input type="password" autoComplete="new-password" value={invitePassword} required minLength={12} maxLength={256} onChange={e=>setInvitePassword(e.target.value)}/></label>
+        <label>Potvrzení hesla<input type="password" autoComplete="new-password" value={confirmation} required minLength={12} maxLength={256} onChange={e=>setConfirmation(e.target.value)}/></label>
+        <button disabled={busy}>Aktivovat účet</button>
+        <button type="button" disabled={busy} onClick={()=>{setInviteMode(false);setInviteToken("");setInvitePassword("");setConfirmation("");setError("");}}>Zpět k přihlášení</button>
+      </form> : <form onSubmit={signIn} style={{display: "grid", gap: 12, maxWidth: 400}}>
         <h2>Přihlášení</h2>
         <label>Uživatelské jméno<input style={{display:"block", width:"100%"}} autoComplete="username" value={username} required onChange={e => setUsername(e.target.value)}/></label>
         <label>Heslo<input style={{display:"block", width:"100%"}} type="password" autoComplete="current-password" value={password} required onChange={e => setPassword(e.target.value)}/></label>
         <button disabled={busy}>Přihlásit se</button>
+        <button type="button" disabled={busy} onClick={()=>{setInviteMode(true);setError("");setNotice("");setPassword("");}}>Mám pozvánku</button>
       </form> : <>
         <p>Přihlášený uživatel: <strong>{session.username}</strong></p>
         <button disabled={busy} onClick={signOut}>Odhlásit se</button>
