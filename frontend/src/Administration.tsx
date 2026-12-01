@@ -1,0 +1,87 @@
+import { useEffect, useState, type FormEvent } from "react";
+
+type Member = { id: number; username: string; role: string; active: boolean; permissions: string[] };
+type Module = { key: string; enabled: boolean; requires: string[] };
+type Event = { id: number; actor: string; action: string; object_type: string; object_id: string; before: object; after: object; reason: string; created_at: string };
+type Audit = { events: Event[]; page: number; has_next: boolean };
+type Request = <T>(url: string, data?: object) => Promise<T>;
+const labels: Record<string,string> = {"plants.manage":"Správa betonáren","members.manage":"Správa členů","modules.manage":"Správa modulů","audit.view":"Zobrazení auditu"};
+const roles: Record<string,string> = {owner:"Majitel",deputy:"Zástupce",staff:"Zaměstnanec"};
+const modules: Record<string,string> = {crm:"Zákazníci",catalog:"Produkty",pricing:"Ceníky",orders:"Objednávky",dispatch:"Dispečink",transport:"Doprava",production:"Výroba",inventory:"Sklad",invoicing:"Fakturace",payments:"Platby",documents:"Dokumenty",shop:"E-shop",analytics:"Analytika",integrations:"Integrace",employees:"Zaměstnanci"};
+function Permissions({value,onChange}:{value:string[],onChange:(v:string[])=>void}) {
+  return <fieldset><legend>Oprávnění</legend>{Object.entries(labels).map(([p,label])=><label key={p} style={{display:"block"}}><input type="checkbox" checked={value.includes(p)} onChange={e=>onChange(e.target.checked?[...value,p]:value.filter(x=>x!==p))}/>{label}</label>)}</fieldset>;
+}
+export function Administration({id,allowed,owner,request,onChanged}:{id:string,allowed:string[],owner:boolean,request:Request,onChanged:()=>void}) {
+  const base="/api/v1/organizations/"+id+"/";
+  const [members,setMembers]=useState<Member[]>([]);
+  const [moduleStates,setModuleStates]=useState<Module[]>([]);
+  const [audit,setAudit]=useState<Audit|null>(null);
+  const [actor,setActor]=useState("");
+  const [action,setAction]=useState("");
+  const [page,setPage]=useState(1);
+  const [revision,setRevision]=useState(0);
+  const [error,setError]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [username,setUsername]=useState("");
+  const [password,setPassword]=useState("");
+  const [role,setRole]=useState("staff");
+  const [grants,setGrants]=useState<string[]>([]);
+  const [edit,setEdit]=useState<Member|null>(null);
+  const [reason,setReason]=useState("");
+  const [moduleReason,setModuleReason]=useState("");
+  const [plantName,setPlantName]=useState("");
+  const can=(p:string)=>allowed.includes(p);
+  useEffect(()=>{
+    let cancelled=false;
+    const run=async()=>{
+      try{
+        if(can("members.manage")){const v=await request<{members:Member[]}>(base+"members/");if(!cancelled)setMembers(v.members);}
+        if(can("modules.manage")){const v=await request<{modules:Module[]}>(base+"modules/");if(!cancelled)setModuleStates(v.modules);}
+        if(can("audit.view")){const v=await request<Audit>(base+"audit/?"+new URLSearchParams({actor,action,page:String(page)}));if(!cancelled)setAudit(v);}
+      }catch(e){if(!cancelled)setError(e instanceof Error?e.message:"Načtení se nezdařilo.");}
+    };void run();return()=>{cancelled=true;};
+  },[id,revision,actor,action,page,allowed.join(",")]);
+  async function mutate(path:string,data:object,done?:()=>void){
+    setBusy(true);setError("");
+    try{await request(base+path,data);done?.();setRevision(n=>n+1);onChanged();}
+    catch(e){setError(e instanceof Error?e.message:"Operaci nelze provést.");}
+    finally{setBusy(false);}
+  }
+  function submit(e:FormEvent){e.preventDefault();void mutate("members/",{username,password,role:owner?role:"staff",permissions:owner?grants:[]},()=>{setUsername("");setPassword("");setRole("staff");setGrants([]);});}
+  return <section style={{borderTop:"1px solid #ccc",marginTop:24}}>
+    <h2>Správa systému</h2>
+    {error&&<p role="alert">{error}</p>}
+    {can("plants.manage")&&<form onSubmit={e=>{e.preventDefault();void mutate("plants/",{name:plantName},()=>setPlantName(""));}}>
+      <h3>Nová betonárna</h3><label>Název <input value={plantName} onChange={e=>setPlantName(e.target.value)} required maxLength={200}/></label> <button disabled={busy}>Přidat</button>
+    </form>}
+    {can("members.manage")&&<section>
+      <h3>Zaměstnanci</h3>
+      <div style={{overflowX:"auto"}}><table><thead><tr><th>Účet</th><th>Role</th><th>Stav</th><th>Akce</th></tr></thead><tbody>{members.map(m=><tr key={m.id}><td>{m.username}</td><td>{roles[m.role]}</td><td>{m.active?"Aktivní":"Blokovaný"}</td><td>{owner&&m.role!=="owner"&&<button disabled={busy} onClick={()=>{setEdit({...m});setReason("");}}>Upravit</button>}</td></tr>)}</tbody></table></div>
+      {edit&&<form onSubmit={e=>{e.preventDefault();void mutate("members/"+edit.id+"/",{active:edit.active,role:edit.role,permissions:edit.permissions,reason},()=>{setEdit(null);setReason("");});}}>
+        <h4>Upravit: {edit.username}</h4>
+        <label>Role <select value={edit.role} onChange={e=>setEdit({...edit,role:e.target.value})}><option value="staff">Zaměstnanec</option><option value="deputy">Zástupce</option></select></label>
+        <label><input type="checkbox" checked={edit.active} onChange={e=>setEdit({...edit,active:e.target.checked})}/> Aktivní členství</label>
+        <Permissions value={edit.permissions} onChange={v=>setEdit({...edit,permissions:v})}/>
+        <label>Důvod změny <input required maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label>
+        <button disabled={busy}>Uložit</button> <button type="button" onClick={()=>setEdit(null)}>Zrušit</button>
+      </form>}
+      <form onSubmit={submit} style={{display:"grid",gap:8,maxWidth:420}}>
+        <h4>Nový účet (lokální vývoj)</h4>
+        <label>Uživatelské jméno <input value={username} required maxLength={150} onChange={e=>setUsername(e.target.value)}/></label>
+        <label>Heslo <input type="password" autoComplete="new-password" value={password} required minLength={12} onChange={e=>setPassword(e.target.value)}/></label>
+        {owner&&<><label>Role <select value={role} onChange={e=>setRole(e.target.value)}><option value="staff">Zaměstnanec</option><option value="deputy">Zástupce</option></select></label><Permissions value={grants} onChange={setGrants}/></>}
+        <button disabled={busy}>Vytvořit účet</button>
+      </form>
+    </section>}
+    {can("modules.manage")&&<section><h3>Správa modulů</h3><p>Konfigurace budoucích funkcí, nikoli nasazené obchodní moduly.</p>
+      <label>Důvod změny <input value={moduleReason} maxLength={500} onChange={e=>setModuleReason(e.target.value)}/></label>
+      {moduleStates.map(m=><div key={m.key} style={{padding:"8px 0",borderBottom:"1px solid #ddd"}}><strong>{modules[m.key]??m.key}</strong> · {m.enabled?"Zapnuto":"Vypnuto"}{" "}<button disabled={busy||!moduleReason.trim()} onClick={()=>void mutate("modules/",{key:m.key,enabled:!m.enabled,reason:moduleReason},()=>setModuleReason(""))}>{m.enabled?"Vypnout":"Zapnout"}</button>{m.requires.length>0&&<small style={{display:"block"}}>Vyžaduje: {m.requires.map(k=>modules[k]??k).join(", ")}</small>}</div>)}
+    </section>}
+    {can("audit.view")&&<section><h3>Historie změn</h3>
+      <label>Uživatel <input value={actor} onChange={e=>{setActor(e.target.value);setPage(1);}}/></label>{" "}
+      <label>Typ operace <input value={action} onChange={e=>{setAction(e.target.value);setPage(1);}} placeholder="membership.changed"/></label>
+      {audit?.events.map(a=><details key={a.id}><summary>{new Date(a.created_at).toLocaleString("cs-CZ",{timeZone:"Europe/Prague"})} · {a.actor} · {a.action}</summary><p>{a.object_type} #{a.object_id} · {a.reason}</p><pre style={{whiteSpace:"pre-wrap"}}>{JSON.stringify({před:a.before,po:a.after},null,2)}</pre></details>)}
+      <p><button disabled={page<=1} onClick={()=>setPage(p=>p-1)}>Předchozí</button> Strana {page} <button disabled={!audit?.has_next} onClick={()=>setPage(p=>p+1)}>Další</button></p>
+    </section>}
+  </section>;
+}
