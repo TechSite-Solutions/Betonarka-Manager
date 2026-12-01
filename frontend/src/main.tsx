@@ -123,7 +123,7 @@ function App() {
           <h3>Moje oprávnění</h3>
           <ul>{detail.permissions.map(p => <li key={p}>{permissionLabels[p] ?? p}</li>)}</ul>
         </section>}
-        {detail && detail.id === selected && member && detail.permissions.length > 0 && <Administration key={selected} id={selected} allowed={detail.permissions} owner={member.role === "owner"} request={request} onChanged={refreshDetail}/>}
+        {detail && detail.id === selected && member && detail.permissions.length > 0 && <Administration key={selected} id={selected} allowed={detail.permissions} plants={detail.plants} owner={member.role === "owner"} request={request} onChanged={refreshDetail}/>}
       </>}
     <hr/>
     <p>Vývojová verze. Obchodní moduly zatím nejsou implementovány. Nevkládejte skutečné údaje zákazníků.</p>
