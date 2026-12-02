@@ -8,7 +8,7 @@ from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
-from .models import Membership, Organization, MFADevice
+from .models import Membership, Organization, MFADevice, ModuleState
 from .services import PERMISSIONS, has_permission, is_owner, membership_for, visible_plants
 
 @never_cache
@@ -73,4 +73,5 @@ def organization_detail(request, organization_id):
         return JsonResponse({"error": "Nenalezeno."}, status=404)
     return JsonResponse({"id": str(org.pk), "name": org.name,
         "plants": [{"id": str(p.pk), "name": p.name} for p in visible_plants(request.user, org).order_by("name")],
+        "enabled_modules": list(ModuleState.objects.filter(organization=org, enabled=True).order_by("key").values_list("key",flat=True)),
         "permissions": [p for p in sorted(PERMISSIONS) if has_permission(request.user, org, p)]})
