@@ -86,7 +86,7 @@ def create_storage(actor,org,plant_id,data):
     return get_storage(plant,s.pk)
 
 @transaction.atomic
-def post_movement(actor,org,plant_id,storage_id,data,*,purchase_net=None):
+def post_movement(actor,org,plant_id,storage_id,data,*,purchase_net=None,batch_void=None):
     org=Organization.objects.select_for_update().get(pk=org.pk)
     authorize(actor,org,"inventory.move")
     plant=require_plant_access(actor,org,plant_id)
@@ -135,8 +135,11 @@ def post_movement(actor,org,plant_id,storage_id,data,*,purchase_net=None):
         if PurchaseReceipt.objects.filter(movement=target).exists():
             raise ValidationError("Nákupní příjem nelze stornovat samostatným skladovým pohybem.")
         from production.models import BatchInput
-        if BatchInput.objects.filter(movement=target).exists():
+        linked=BatchInput.objects.filter(movement=target).first()
+        if linked is not None and (batch_void is None or batch_void.batch_id!=linked.batch_id):
             raise ValidationError("Výdej výrobní dávky nelze stornovat samostatně.")
+        if batch_void is not None and (linked is None or target.kind!="issue"):
+            raise ValidationError("Neplatná oprava výrobní dávky.")
         if Movement.objects.filter(reverses=target).exists():
             raise ValidationError("Pohyb již byl stornován.")
         if Movement.objects.filter(storage=storage,kind="count",sequence__gt=target.sequence).exists():
@@ -155,6 +158,6 @@ def post_movement(actor,org,plant_id,storage_id,data,*,purchase_net=None):
     m.full_clean()
     m.save()
     from .valuation import record_movement
-    record_movement(m,plant,prior,purchase_net)
+    record_movement(m,plant,prior,purchase_net,batch_void=batch_void)
     _audit(org,actor,"inventory.movement_recorded",m,after={"storage_id":str(storage.pk),"sequence":m.sequence,"kind":kind})
     return m
