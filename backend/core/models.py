@@ -85,3 +85,10 @@ class AuthThrottle(models.Model):
     key = models.CharField(primary_key=True, max_length=64, serialize=False)
     window_start = models.DateTimeField(db_index=True)
     attempts = models.PositiveIntegerField(default=0)
+
+class MFADevice(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="mfa_device")
+    secret_encrypted = models.TextField()
+    last_step = models.BigIntegerField(default=-1)
+    recovery_digests = models.JSONField(default=list)
+    created_at = models.DateTimeField(auto_now_add=True)
