@@ -632,3 +632,79 @@ class ProductionTests(TestCase):
         self.assertEqual(r.status_code,400,r.content)
         self.assertEqual(ProductionBatch.objects.count(),0)
         self.assertEqual(Movement.objects.count(),before)
+
+    def test_partial_job_closure_releases_reservation_without_stock_or_cost_change(self):
+        from .models import JobClosure,ProductionJob
+        from inventory.models import ValuationEvent
+        from core.models import AuditEvent
+        job,url,payload,cement,sand=self.prepare_batch()
+        self.initialize_material_value(self.cement,"8000","4000")
+        self.initialize_material_value(self.sand,"4000","10")
+        batch=self.record_batch(url,payload)
+        self.assertEqual(batch.status_code,201,batch.content)
+        report_url=self.base+"orders/"+job["order_id"]+"/actual-costs/"
+        report=self.client.get(report_url).json()
+        counts=(Movement.objects.count(),ValuationEvent.objects.count())
+        self.assertEqual(self.availability()["DEMO-CEMENT"]["reserved"],"1800.000")
+        data={"version":2,"reason":"Synthetic partial closure","request_id":str(uuid4()),"confirm_partial":True}
+        response=self.client.post(url+"close/",data,content_type="application/json")
+        self.assertEqual(response.status_code,200,response.content)
+        row=response.json()
+        self.assertEqual((row["quantity_m3"],row["produced_m3"],row["remaining_m3"],row["unmet_m3"]),("10.000","4.000","0.000","6.000"))
+        self.assertFalse(row["cancelled"])
+        self.assertFalse(row["closure_eligible"])
+        self.assertEqual(row["version"],3)
+        self.assertEqual(self.availability()["DEMO-CEMENT"]["reserved"],"0.000")
+        self.assertEqual(self.availability()["DEMO-CEMENT"]["known_stock"],"2750.000")
+        self.assertEqual(self.availability()["DEMO-CEMENT"]["available"],"2750.000")
+        self.assertEqual((Movement.objects.count(),ValuationEvent.objects.count()),counts)
+        self.assertEqual(self.client.get(report_url).json(),report)
+        self.assertEqual(self.client.post(url+"close/",data,content_type="application/json").json()["closure"]["id"],row["closure"]["id"])
+        self.assertEqual(JobClosure.objects.count(),1)
+        self.assertEqual(AuditEvent.objects.filter(action="production.job_partially_closed").count(),1)
+        self.assertEqual(self.client.post(url+"close/",{**data,"request_id":str(uuid4())},content_type="application/json").status_code,400)
+        self.assertFalse(self.client.get(url+"batch-options/").json()["eligible"])
+        self.assertEqual(self.client.get(self.base+"jobs/?active=1").json()["jobs"],[])
+        self.assertEqual(self.record_batch(url,{**payload,"version":3,"reference":"AFTER-CLOSE","request_id":str(uuid4())}).status_code,400)
+        self.assertEqual(self.client.post(url+"batches/"+batch.json()["id"]+"/void/",{"version":3,"reason":"Synthetic","confirm_not_produced":True},content_type="application/json").status_code,400)
+        self.assertEqual(self.client.post(url+"cancel/",{"version":3,"reason":"Synthetic"},content_type="application/json").status_code,400)
+        self.assertEqual(ProductionJob.objects.get(pk=job["id"]).produced_m3,4)
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                JobClosure.objects.all().update(reason="Rewrite")
+
+    def test_partial_closure_requires_explicit_permission_version_and_confirmation(self):
+        from .models import JobClosure
+        job,url,payload,cement,sand=self.prepare_batch()
+        data={"version":1,"reason":"Synthetic closure","request_id":str(uuid4()),"confirm_partial":True}
+        self.assertEqual(self.client.post(url+"close/",data,content_type="application/json").status_code,400)
+        self.assertEqual(self.record_batch(url,payload).status_code,201)
+        data["version"]=2
+        for changes in ({"version":1},{"confirm_partial":False},{"reason":""}):
+            self.assertEqual(self.client.post(url+"close/",{**data,**changes},content_type="application/json").status_code,400)
+        self.client.force_login(self.worker)
+        self.assertEqual(self.client.post(url+"close/",data,content_type="application/json").status_code,403)
+        self.client.force_login(self.foreign)
+        self.assertEqual(self.client.post(url+"close/",data,content_type="application/json").status_code,404)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.post(url.replace(self.base,self.other_base)+"close/",data,content_type="application/json").status_code,404)
+        c=Client(enforce_csrf_checks=True)
+        c.force_login(self.owner)
+        self.assertEqual(c.post(url+"close/",data,content_type="application/json").status_code,403)
+        self.assertEqual(JobClosure.objects.count(),0)
+        from orders.models import Order
+        from django.utils import timezone
+        Order.objects.filter(pk=job["order_id"]).update(confirmed_at=timezone.now(),confirmed_by=self.owner)
+        self.assertEqual(self.client.post(url+"close/",data,content_type="application/json").status_code,400)
+        Order.objects.filter(pk=job["order_id"]).update(confirmed_at=None,confirmed_by=None)
+        closer=get_user_model().objects.create_user(username="synthetic-closer")
+        add_member(self.owner,self.org,closer,permissions=["production.view","production.close","orders.view","inventory.view"],all_plants=False,plant_ids=[str(self.a.pk)])
+        self.client.force_login(closer)
+        self.assertEqual(self.client.post(url+"close/",data,content_type="application/json").status_code,200)
+        self.assertEqual(JobClosure.objects.count(),1)
+        from transport.execution import confirm_order
+        from django.core.exceptions import ValidationError
+        set_module(self.owner,self.org,"transport",True,"Synthetic enable")
+        order=Order.objects.get(pk=job["order_id"])
+        with self.assertRaisesMessage(ValidationError,"částečně uzavřenou výrobu"):
+            confirm_order(self.owner,self.org,order.pk,{"version":order.version,"confirmed":True,"reason":"Synthetic"})

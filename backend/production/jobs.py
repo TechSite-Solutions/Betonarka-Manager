@@ -1,5 +1,5 @@
 """Material reservations are planning commitments, never inventory movements."""
-from decimal import Decimal, ROUND_CEILING
+from decimal import Decimal, ROUND_CEILING, localcontext
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import F
@@ -12,7 +12,7 @@ from inventory.services import authorize as stock_access,rows as stock_rows,MAX
 from orders.services import get_order
 from orders.models import Order
 from .services import authorize
-from .models import RecipeRevision,ProductionJob,MaterialReservation
+from .models import RecipeRevision,ProductionJob,MaterialReservation,JobClosure
 
 ZERO=Decimal("0")
 def fmt(n):
@@ -30,28 +30,40 @@ def active_jobs(plant):
 
 def job_rows(plant):
     return ProductionJob.objects.filter(order__plant=plant).select_related(
-        "recipe__product","order","author").prefetch_related("reservations__product")
+        "recipe__product","order","author","closure__author").prefetch_related("reservations__product")
+
+def remaining_reservation(r,job):
+    with localcontext() as ctx:
+        ctx.prec=50
+        return (r.quantity*(job.quantity_m3-job.produced_m3)/job.quantity_m3).quantize(Decimal(".001"),rounding=ROUND_CEILING)
+
+def closure_eligible(j):
+    return (not j.cancelled and getattr(j,"closure",None) is None
+        and ZERO<j.produced_m3<j.quantity_m3 and j.order.status=="planned"
+        and j.order.confirmed_at is None and not j.order.trips.filter(departed_at__isnull=False).exists())
 
 def serialize(j):
+    closure=getattr(j,"closure",None)
     return {"id":str(j.pk),"order_id":str(j.order_id),"product_id":str(j.recipe.product_id),
         "product_name":j.recipe.product.name,"sku":j.recipe.product.sku,
-        "recipe_version":j.recipe.version,"quantity_m3":fmt(j.quantity_m3),"produced_m3":fmt(j.produced_m3),"remaining_m3":fmt(j.quantity_m3-j.produced_m3),
+        "recipe_version":j.recipe.version,"quantity_m3":fmt(j.quantity_m3),"produced_m3":fmt(j.produced_m3),"remaining_m3":fmt(ZERO if closure else j.quantity_m3-j.produced_m3),
+        "unmet_m3":fmt(j.quantity_m3-j.produced_m3),"closure_eligible":closure_eligible(j),
+        "closure":({"id":str(closure.pk),"reason":closure.reason,"author":closure.author.username,"created_at":closure.created_at.isoformat(),"planned_m3":fmt(closure.planned_m3),"produced_m3":fmt(closure.produced_m3)} if closure else None),
         "cancelled":j.cancelled,"version":j.version,"reason":j.reason,
         "author":j.author.username,"created_at":j.created_at.isoformat(),
         "materials":[{"product_id":str(r.product_id),"name":r.product.name,"sku":r.product.sku,
-            "unit":r.product.unit,"quantity":fmt(r.quantity)} for r in j.reservations.all()]}
+            "unit":r.product.unit,"quantity":fmt(r.quantity),"remaining_reserved":fmt(ZERO if closure or j.cancelled else remaining_reservation(r,j))} for r in j.reservations.all()]}
 
 def availability(plant,product_ids=None):
     """Pool within a plant, without assigning a specific silo or predicting receipts."""
     stocks=stock_rows(plant)
-    reservations=MaterialReservation.objects.filter(job__order__plant=plant,job__cancelled=False,job__produced_m3__lt=F("job__quantity_m3")).select_related("job")
+    reservations=MaterialReservation.objects.filter(job__order__plant=plant,job__cancelled=False,job__closure__isnull=True,job__produced_m3__lt=F("job__quantity_m3")).select_related("job")
     if product_ids is not None:
         stocks=stocks.filter(product_id__in=product_ids)
         reservations=reservations.filter(product_id__in=product_ids)
     totals={}
     for r in reservations:
-        remaining=r.job.quantity_m3-r.job.produced_m3
-        amount=(r.quantity*remaining/r.job.quantity_m3).quantize(Decimal(".001"),rounding=ROUND_CEILING)
+        amount=remaining_reservation(r,r.job)
         totals[r.product_id]=totals.get(r.product_id,ZERO)+amount
     ids=set(totals)
     locations=list(stocks)
@@ -170,3 +182,31 @@ def cancel(actor,org,plant_id,job_id,data):
     _audit(org,actor,"production.job_cancelled",j,before={"cancelled":False,"version":j.version-1},
         after={"cancelled":True,"version":j.version},reason=reason)
     return j
+
+@transaction.atomic
+def close_partial(actor,org,plant_id,job_id,data):
+    org=Organization.objects.select_for_update().get(pk=org.pk)
+    plant=access(actor,org,plant_id)
+    authorize(actor,org,"production.close")
+    j=job_rows(plant).filter(pk=job_id).first()
+    if j is None:
+        raise ProductionJob.DoesNotExist()
+    version=data.get("version")
+    reason=text_field(data,"reason",500,True)
+    request_id=uuid_value(data.get("request_id"))
+    if type(version) is not int or version<1 or data.get("confirm_partial") is not True:
+        raise ValidationError("Potvrďte částečné uzavření výrobního úkolu.")
+    existing=getattr(j,"closure",None)
+    if existing is not None:
+        if existing.author_id==actor.pk and existing.expected_version==version and existing.reason==reason and existing.request_id==request_id:
+            return j
+        raise ValidationError("Výrobní úkol již byl uzavřen.")
+    if j.version!=version or not closure_eligible(j):
+        raise ValidationError("Lze uzavřít pouze částečně vyrobený úkol před potvrzením a vypravením objednávky.")
+    event=JobClosure.objects.create(job=j,expected_version=version,request_id=request_id,
+        planned_m3=j.quantity_m3,produced_m3=j.produced_m3,reason=reason,author=actor)
+    j.version+=1
+    j.save(update_fields=["version"])
+    _audit(org,actor,"production.job_partially_closed",event,before={"job_id":str(j.pk),"version":version},
+        after={"job_id":str(j.pk),"version":j.version,"planned_m3":fmt(j.quantity_m3),"produced_m3":fmt(j.produced_m3)},reason=reason)
+    return job_rows(plant).get(pk=j.pk)

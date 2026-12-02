@@ -33,7 +33,7 @@ def void_batch(actor,org,plant_id,job_id,batch_id,data):
         if existing.author_id==actor.pk and existing.expected_version==version and existing.reason==reason:
             return batch_rows(job).get(pk=batch.pk)
         raise ValidationError("Dávka již byla stornována.")
-    if job.version!=version or job.cancelled or job.order.status!="planned" or job.produced_m3<batch.quantity_m3:
+    if job.version!=version or job.cancelled or getattr(job,"closure",None) is not None or job.order.status!="planned" or job.produced_m3<batch.quantity_m3:
         raise ValidationError("Výrobní úkol se změnil. Obnovte údaje.")
     if job.order.trips.filter(departed_at__isnull=False).exists():
         raise ValidationError("Objednávka již byla vypravena. Je nutné samostatné vypořádání.")

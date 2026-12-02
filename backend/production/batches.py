@@ -51,8 +51,9 @@ def input_options(actor,org,plant_id,job_id):
     locations=list(stock_rows(plant).filter(product_id__in=ids)[:1001])
     if len(locations)>1000:
         raise ValidationError("Příliš mnoho skladovacích míst.")
-    return {"job_id":str(j.pk),"version":j.version,"remaining_m3":fmt(j.quantity_m3-j.produced_m3),
-        "eligible":not j.cancelled and j.produced_m3<j.quantity_m3 and j.order.status=="planned",
+    closed=getattr(j,"closure",None) is not None
+    return {"job_id":str(j.pk),"version":j.version,"closed":closed,"remaining_m3":fmt(Decimal("0") if closed else j.quantity_m3-j.produced_m3),
+        "eligible":not closed and not j.cancelled and j.produced_m3<j.quantity_m3 and j.order.status=="planned",
         "ingredients":j.recipe.ingredients,
         "storages":[{"id":str(s.pk),"product_id":str(s.product_id),"code":s.code,
             "name":s.name,"balance":fmt(s.latest_balance),"sequence":s.latest_sequence or 0} for s in locations]}
@@ -93,7 +94,7 @@ def record(actor,org,plant_id,job_id,data):
         if existing.author_id!=actor.pk or existing.fingerprint!=fingerprint:
             raise ValidationError("Identifikátor požadavku byl již použit.")
         return existing
-    if version!=j.version or j.cancelled or j.order.status!="planned":
+    if version!=j.version or j.cancelled or getattr(j,"closure",None) is not None or j.order.status!="planned":
         raise ValidationError("Úkol byl změněn, zrušen nebo není naplánován.")
     if qty>j.quantity_m3-j.produced_m3:
         raise ValidationError("Skutečný objem překračuje zbývající plán úkolu.")

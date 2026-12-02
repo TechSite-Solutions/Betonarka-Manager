@@ -81,3 +81,20 @@ class BatchVoid(models.Model):
     reason=models.CharField(max_length=500)
     author=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
     created_at=models.DateTimeField(auto_now_add=True)
+
+
+class JobClosure(models.Model):
+    """Immutable partial closure; does not change measured production or stock."""
+    id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    job=models.OneToOneField(ProductionJob,on_delete=models.PROTECT,related_name="closure")
+    expected_version=models.PositiveIntegerField()
+    request_id=models.UUIDField()
+    planned_m3=models.DecimalField(max_digits=15,decimal_places=3)
+    produced_m3=models.DecimalField(max_digits=15,decimal_places=3)
+    reason=models.CharField(max_length=500)
+    author=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    created_at=models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints=[
+            models.CheckConstraint(condition=models.Q(produced_m3__gt=0,produced_m3__lt=models.F("planned_m3")),name="production_closure_partial"),
+        ]

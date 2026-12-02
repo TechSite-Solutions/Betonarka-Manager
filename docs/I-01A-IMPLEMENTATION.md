@@ -1,0 +1,5 @@
+# I-01A implementation checkpoint
+
+Development-gate clarification (2026-12-02): green run 46940674828 at a91fafe23ac5e5dc6da2699a5e7ab7ba7bfff06f passed 110 tests twice, frontend and isolated Compose. Git compare to eb164e6c2bb55d9e8777145ba1bbc3866bd2266f shows only documentation and the Windows helper changed. Accept identical application/migrations/tests/Linux workflow/Compose as sufficient prior application evidence to start one bounded development task; do not call the newer SHA itself tested. Exact new-code CI and Windows helper runtime remain pending; no merge/deployment. This is an engineering sequencing decision, not a production or owner-policy approval.
+
+Backend migration 0005 and API /jobs/{job_id}/close/ implemented; closure requires production.close and view scopes, optimistic version, request ID, reason and explicit confirmation. No stock/valuation writes. Closure event immutable. No subsequent order confirmation until separate reconciliation. UI and tests remain pending. See PROJECT_STATUS.

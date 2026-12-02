@@ -33,6 +33,9 @@ def confirm_order(actor,org,order_id,data):
     reason=text_field(data,"reason",500,True)
     before=state(order)
     if confirmed:
+        # A partial closure leaves an unmet order; do not promise the original volume.
+        if order.production_jobs.filter(closure__isnull=False).exists():
+            raise ValidationError("Objednávka má částečně uzavřenou výrobu. Nejdříve je nutné samostatné vypořádání.")
         p=progress(order)
         if p["ordered_m3"] is None or Decimal(p["ordered_m3"])<=0 or Decimal(p["remaining_m3"])!=0:
             raise ValidationError("Nejprve rezervujte celý objem betonu.")

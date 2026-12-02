@@ -58,7 +58,7 @@ def jobs(request,organization_id,plant_id):
         if request.GET.get("order"):
             rows=rows.filter(order_id=uuid_value(request.GET["order"]))
         if request.GET.get("active")=="1":
-            rows=rows.filter(cancelled=False,produced_m3__lt=F("quantity_m3"))
+            rows=rows.filter(cancelled=False,closure__isnull=True,produced_m3__lt=F("quantity_m3"))
         page=page_number(request)
         records=list(rows[(page-1)*25:page*25+1])
         return JsonResponse({"jobs":[svc.serialize(j) for j in records[:25]],"has_next":len(records)>25})
@@ -132,4 +132,16 @@ def void_batch(request,organization_id,plant_id,job_id,batch_id):
     try:
         return JsonResponse(serialize(correct(request.user,org,plant_id,job_id,batch_id,body(request))))
     except (PermissionDenied,ValidationError,IntegrityError,ProductionJob.DoesNotExist,ProductionBatch.DoesNotExist) as exc:
+        return failure(exc)
+
+@never_cache
+@csrf_protect
+@require_POST
+def close_partial(request,organization_id,plant_id,job_id):
+    org,error=scoped(request,organization_id)
+    if error is not None:
+        return error
+    try:
+        return JsonResponse(svc.serialize(svc.close_partial(request.user,org,plant_id,job_id,body(request))))
+    except (PermissionDenied,ValidationError,IntegrityError,ProductionJob.DoesNotExist) as exc:
         return failure(exc)
