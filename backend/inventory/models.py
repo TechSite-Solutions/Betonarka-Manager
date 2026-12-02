@@ -41,3 +41,36 @@ class Movement(models.Model):
             models.CheckConstraint(condition=Q(balance__gte=0),name="inventory_balance_nonnegative"),
             models.CheckConstraint(condition=Q(kind="count",reverses__isnull=True)|Q(kind="receipt",delta__gt=0,reverses__isnull=True)|Q(kind="issue",delta__lt=0,reverses__isnull=True)| (Q(kind="reversal",reverses__isnull=False)&~Q(delta=0)),name="inventory_movement_valid"),
         ]
+
+class Supplier(models.Model):
+    id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    plant=models.ForeignKey("core.Plant",on_delete=models.PROTECT,related_name="suppliers")
+    name=models.CharField(max_length=200)
+    ico=models.CharField(max_length=8,blank=True)
+    contact=models.CharField(max_length=250,blank=True)
+    active=models.BooleanField(default=True)
+    version=models.PositiveIntegerField(default=1)
+    class Meta:
+        ordering=["name","id"]
+        constraints=[models.UniqueConstraint(fields=["plant","ico"],condition=~Q(ico=""),name="inventory_supplier_ico_unique")]
+
+class PurchaseReceipt(models.Model):
+    id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    supplier=models.ForeignKey(Supplier,on_delete=models.PROTECT,related_name="receipts")
+    movement=models.OneToOneField(Movement,on_delete=models.PROTECT,related_name="purchase_receipt")
+    document=models.CharField(max_length=100)
+    line_reference=models.CharField(max_length=40)
+    unit_price=models.DecimalField(max_digits=15,decimal_places=4)
+    net_total=models.DecimalField(max_digits=24,decimal_places=2)
+    supplier_snapshot=models.JSONField()
+    fingerprint=models.CharField(max_length=64)
+    request_id=models.UUIDField()
+    author=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    created_at=models.DateTimeField(auto_now_add=True)
+    class Meta:
+        ordering=["-created_at","id"]
+        constraints=[
+            models.UniqueConstraint(fields=["supplier","document","line_reference"],name="inventory_purchase_document_line"),
+            models.UniqueConstraint(fields=["supplier","request_id"],name="inventory_purchase_request"),
+            models.CheckConstraint(condition=Q(unit_price__gte=0,net_total__gte=0),name="inventory_purchase_nonnegative"),
+        ]
