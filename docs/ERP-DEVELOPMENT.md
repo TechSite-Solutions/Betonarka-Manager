@@ -1,4 +1,4 @@
-# Vývoj ERP — Phase 0 / Phase 1A / Phase 1B / Phase 1C / Phase 1D
+# Vývoj ERP — Phase 0 / Phase 1A / Phase 1B / Phase 1C / Phase 1D / Phase 1E
 
 ## Lokální spuštění (pouze vývoj)
 Původní plánovač spustíte beze změny podle README.md. ERP je samostatný experimentální projekt na větvi feature/erp-foundation.
@@ -52,8 +52,24 @@ Organization-scoped administration API and Czech UI: list up to 200 employees, c
 - Persistent PostgreSQL login throttling: 5 attempts per IP/username pair, 30 accepted attempts per IP per 10-minute fixed window; invitation acceptance has a separate IP bucket. Successful attempts also count. No raw IP or username stored in the counters. The application uses REMOTE_ADDR, not untrusted forwarding headers. Behind Vite or a reverse proxy, this may group users together; configure trusted edge rate limiting, client IP handling, and counter cleanup before production.
 - Run tests after applying migration 0003. Use synthetic data only.
 
+## Phase 1E — Zabezpečení účtu
+- Every user can change their own password after providing the current password and, if enabled, a valid TOTP or unused recovery code. A password change invalidates other sessions while preserving the current session. Account-security changes are audited in active organizations without password, TOTP secret or recovery code.
+- Optional TOTP MFA is implemented using PyOTP and Fernet authenticated encryption. To enable it in the local development environment, generate a unique Fernet encryption key on your computer with Python:
+```sh
+python -c "import secrets,base64; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"
+```
+Set the output as MFA_ENCRYPTION_KEY in the private .env.erp file, then recreate the backend container. Do not paste the key into Git, chat, logs or issue reports. Preserve the key separately in a secure backup. Never replace it without an explicit re-encryption/rotation procedure for existing secrets. Enrollment is unavailable if no valid key is configured; existing MFA is not bypassed if the key is missing.
+- Sign in > Zabezpečení účtu > Nastavit dvoufázové ověření. Enter the current password, manually add the secret to an authenticator app (TOTP, six digits, 30 seconds), then confirm with an authenticator code and the current password. Setup expires after 10 minutes. Ten one-time recovery codes appear once; save them offline. The server stores hashes of recovery codes and an encrypted TOTP secret. The accepted TOTP time step is recorded, so the same or earlier step cannot be accepted again. A new code may require waiting for the next 30-second interval.
+- Login requires the password and second factor if MFA is enabled. Both MFA activation and deactivation invalidate previously issued sessions; disabling MFA requires the password and second factor. Account-security operations are throttled. MFA is opt-in in this development version, not yet mandatory for privileged accounts.
+- If a password is lost, the trusted technical operator can use Django's native local command only after independently verifying identity:
+```sh
+docker compose --env-file .env.erp -f docker-compose.erp.yml exec backend python manage.py changepassword USERNAME
+```
+This is an emergency development procedure, not a self-service reset. It does not remove MFA. The operator must record the action in a separate operator log, deliver the temporary password privately, and have the employee change it promptly. Verified email reset, enforced initial password change, auditable operator recovery and recovery of lost MFA without any remaining backup code are not yet implemented. A business owner must never get direct database credentials for this purpose.
+- Migration 0004 adds MFADevice. Use synthetic data until browser tests and independent production security review are complete.
+
 ## Remaining Phase 1 gates
-- Verified email invitations/delivery, password reset and MFA, production-grade edge rate limiting and counter cleanup, secure production hosting and recovery.
+- Verified email invitations/delivery and self-service password reset; enforced MFA for privileged users, audited operator recovery, production-grade edge rate limiting and counter cleanup, secure production hosting and recovery.
 - Plant-scoped business-operation roles and delegation after domain modules are introduced; current plant scoping restricts visibility, with administrative grants organization-wide only.
 - Separate restricted database runtime role, independent audit archive and retention policy; row UPDATE/DELETE guard is installed, not absolute tamper protection.
 - Safe module dependency evolution and enforcement by actual business modules; flags are configuration only.
