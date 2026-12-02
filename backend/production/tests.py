@@ -708,3 +708,61 @@ class ProductionTests(TestCase):
         order=Order.objects.get(pk=job["order_id"])
         with self.assertRaisesMessage(ValidationError,"částečně uzavřenou výrobu"):
             confirm_order(self.owner,self.org,order.pk,{"version":order.version,"confirmed":True,"reason":"Synthetic"})
+
+    def test_partial_closure_blocks_duplicate_reservation_and_preserves_warehouse_overview(self):
+        from .models import JobClosure, ProductionJob
+        from orders.models import Order
+        job,url,payload,cement,sand=self.prepare_batch()
+        self.assertEqual(self.record_batch(url,payload).status_code,201)
+        order=Order.objects.get(pk=job["order_id"])
+        recipe=RecipeRevision.objects.get(plant=self.a,product=self.c25,version=1)
+        overview=f"/api/v1/organizations/{self.org.pk}/inventory/{self.a.pk}/overview/"
+        def cement_overview():
+            response=self.client.get(overview)
+            self.assertEqual(response.status_code,200,response.content)
+            return next(m for m in response.json()["materials"] if m["sku"]=="DEMO-CEMENT")
+        before=cement_overview()
+        self.assertEqual(before["reserved"],"1800.000")
+        data={"version":2,"reason":"Synthetic closure","request_id":str(uuid4()),"confirm_partial":True}
+        response=self.client.post(url+"close/",data,content_type="application/json")
+        self.assertEqual(response.status_code,200,response.content)
+        after=cement_overview()
+        self.assertEqual(after["known_stock"],before["known_stock"])
+        self.assertEqual(after["reserved"],"0.000")
+        self.assertEqual(after["available"],"2750.000")
+        self.assertEqual(self.reserve_job(self.job_payload(order,{"id":str(recipe.pk)})).status_code,400)
+        self.assertEqual(ProductionJob.objects.count(),1)
+        self.assertEqual(JobClosure.objects.count(),1)
+        options=self.client.get(self.base+"jobs/options/"+str(order.pk)+"/").json()
+        self.assertEqual(options["lines"][0]["job_id"],job["id"])
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                JobClosure.objects.all().delete()
+
+    def test_partial_closure_denies_completed_job_and_disabled_module(self):
+        from .models import JobClosure
+        job,url,payload,cement,sand=self.prepare_batch()
+        self.assertEqual(self.record_batch(url,payload).status_code,201)
+        data={"version":2,"reason":"Synthetic closure","request_id":str(uuid4()),"confirm_partial":True}
+        set_module(self.owner,self.org,"production",False,"Synthetic disable")
+        self.assertEqual(self.client.post(url+"close/",data,content_type="application/json").status_code,403)
+        set_module(self.owner,self.org,"production",True,"Synthetic enable")
+        second={**payload,"reference":"DEMO-COMPLETE","quantity_m3":"6","version":2,"request_id":str(uuid4()),
+            "inputs":[{"storage_id":str(cement.pk),"quantity":"1750","sequence":2},
+                      {"storage_id":str(sand.pk),"quantity":"4.6","sequence":2}]}
+        response=self.record_batch(url,second)
+        self.assertEqual(response.status_code,201,response.content)
+        self.assertEqual(self.client.post(url+"close/",{**data,"version":3},content_type="application/json").status_code,400)
+        self.assertEqual(JobClosure.objects.count(),0)
+        self.assertEqual(self.availability()["DEMO-CEMENT"]["reserved"],"0.000")
+
+    def test_partial_closure_denies_cancelled_job(self):
+        from .models import JobClosure
+        job,url,payload,cement,sand=self.prepare_batch()
+        response=self.client.post(url+"cancel/",{"version":1,"reason":"Synthetic cancel"},content_type="application/json")
+        self.assertEqual(response.status_code,200,response.content)
+        before=Movement.objects.count()
+        data={"version":2,"reason":"Synthetic closure","request_id":str(uuid4()),"confirm_partial":True}
+        self.assertEqual(self.client.post(url+"close/",data,content_type="application/json").status_code,400)
+        self.assertEqual(JobClosure.objects.count(),0)
+        self.assertEqual(Movement.objects.count(),before)

@@ -17,3 +17,5 @@ Earlier Phase 0–4G: see [ERP-DEVELOPMENT.md](ERP-DEVELOPMENT.md) and Git histo
 2026-12-02 — confirmed green 4K.3 CI run 46940674828 (110 tests twice, both frontend builds and isolated Compose cleanup). Verified canCorrect prop contract in current code. Documentation-only evidence update; strict exact-head gate still pending.
 
 2026-12-02 — I-01A backend and Czech UI source implementation; conservative pre-confirmation scope, explicit grant, reservation release, no stock/cost rewrite, regression tests. Full new-code CI pending; no merge/deployment.
+
+2026-12-02 — I-01A static review: guard closure-form navigation, display order/job identifiers, clear form on permission loss; add three synthetic closure regression methods. Latest prior full CI 46941587859 confirmed. New code unverified; no scope expansion.
