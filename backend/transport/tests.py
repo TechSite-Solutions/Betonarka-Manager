@@ -255,3 +255,64 @@ class TransportTests(TestCase):
         self.assertEqual(r.status_code,200,r.content)
         self.assertEqual(r.json()["stage"],"dispatched")
         self.assertTrue(AuditEvent.objects.filter(action="transport.trip_depart",actor=worker).exists())
+
+    def test_mapy_preview_and_no_persistence(self):
+        from unittest.mock import patch
+        from django.test import override_settings
+        from core.models import AuthThrottle
+        self.client.force_login(self.staff)
+        url=self.base+"route-preview/"
+        order=str(self.orders[0].pk)
+        base={"order_id":order,"consent":True}
+        with override_settings(MAPY_API_KEY="synthetic-test-key"):
+            self.assertTrue(self.post(url,{**base,"action":"status"}).json()["configured"])
+            with patch("transport.mapy.fetch",return_value={"items":[{"name":"Synthetic address","location":"Synthetic locality","position":{"lon":14.4,"lat":50.1}}]}) as fetch:
+                response=self.post(url,{**base,"action":"search","origin_address":"Synthetic plant"})
+                self.assertEqual(response.status_code,200,response.content)
+                self.assertEqual(len(response.json()["origins"]),1)
+                self.assertEqual(fetch.call_count,2)
+                self.assertEqual(fetch.call_args.args[1]["query"],"Synthetic address")
+            values={**base,"action":"estimate","origin":{"lon":14.4,"lat":50.1},"target":{"lon":14.5,"lat":50.2},
+                "starts_local":"2027-01-05T07:00","loading":15,"unloading":30,"cleaning":10,"buffer":15,"traffic":True}
+            before=AuditEvent.objects.count()
+            with patch("transport.mapy.fetch",side_effect=[
+                {"length":24000,"duration":2100,"routePoints":[{"restricted":False}]},
+                {"length":26000,"duration":2400,"routePoints":[{"restricted":True}]},
+            ]) as fetch:
+                response=self.post(url,values)
+                self.assertEqual(response.status_code,200,response.content)
+                result=response.json()
+                self.assertEqual(result["arrival"],"2027-01-05T07:50:00")
+                self.assertEqual(result["available"],"2027-01-05T09:25:00")
+                self.assertEqual(result["total_seconds"],8700)
+                self.assertTrue(result["restricted"])
+                self.assertEqual(fetch.call_args_list[0].args[1]["departure"],"2027-01-05T07:15:00")
+                self.assertEqual(fetch.call_args_list[1].args[1]["departure"],"2027-01-05T08:20:00")
+                self.assertEqual(fetch.call_args_list[1].args[1]["start"],"14.5,50.2")
+                self.assertIn("no-store",response["Cache-Control"])
+            self.assertEqual(AuditEvent.objects.count(),before)
+            self.assertFalse(Trip.objects.exists())
+            self.assertTrue(AuthThrottle.objects.exists())
+
+    def test_route_authorization_and_provider_failure(self):
+        from unittest.mock import patch
+        from django.test import override_settings
+        from transport.mapy import ProviderUnavailable
+        url=self.base+"route-preview/"
+        payload={"action":"search","order_id":str(self.orders[0].pk),"origin_address":"Synthetic plant","consent":True}
+        self.client.force_login(self.reader)
+        self.assertEqual(self.post(url,payload).status_code,403)
+        self.client.force_login(self.staff)
+        with override_settings(MAPY_API_KEY=""):
+            self.assertFalse(self.post(url,{**payload,"action":"status"}).json()["configured"])
+            self.assertEqual(self.post(url,payload).status_code,503)
+        with override_settings(MAPY_API_KEY="synthetic-test-key"):
+            with patch("transport.mapy.fetch",side_effect=ProviderUnavailable()) as fetch:
+                self.assertEqual(self.post(url,{**payload,"consent":False}).status_code,400)
+                self.assertEqual(self.post(self.other_base+"route-preview/",payload).status_code,403)
+                self.assertEqual(self.post(url,{**payload,"order_id":str(self.orders[2].pk)}).status_code,404)
+                self.assertEqual(fetch.call_count,0)
+                self.assertEqual(self.post(url,payload).status_code,502)
+            c=Client(enforce_csrf_checks=True)
+            c.force_login(self.staff)
+            self.assertEqual(self.post(url,payload,c).status_code,403)
