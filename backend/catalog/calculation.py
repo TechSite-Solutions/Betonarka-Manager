@@ -82,7 +82,7 @@ def calculate(actor,org,data):
         if source=="base":
             eligible+=net
         lines.append({"product_id":str(p.pk),"product_version":p.version,"sku":p.sku,
-            "name":p.name,"unit":p.unit,"quantity":format(quantity.normalize(),"f"),
+            "name":p.name,"category":p.category,"unit":p.unit,"quantity":format(quantity.normalize(),"f"),
             "price_revision_id":price.pk,"price_source":source,"unit_price":amount(price.unit_price),
             "net":amount(net)})
     terms=customer.commercial_terms.first()
