@@ -9,7 +9,7 @@ import { Orders } from "./Orders";
 
 type Organization = { id: string; name: string; role: string; permissions: string[] };
 type Session = { authenticated: boolean; username?: string; organizations?: Organization[] };
-type Detail = { enabled_modules:string[]; id: string; name: string; plants: { id: string; name: string }[]; permissions: string[] };
+type Detail = { enabled_modules:string[]; id: string; name: string; plants: { id: string; name: string; timezone?:string }[]; permissions: string[] };
 
 const roles: Record<string, string> = { owner: "Majitel", deputy: "Zástupce", staff: "Zaměstnanec" };
 const permissionLabels: Record<string, string> = {
@@ -95,7 +95,7 @@ function App() {
       if (value.id === selected) setDetail(value);
     }).catch(() => setDetailError("Organizaci nelze načíst."));
   }
-  return <main style={{maxWidth: 960, margin: "4rem auto", padding: "1rem", fontFamily: "system-ui, sans-serif"}}>
+  return <main style={{maxWidth: 1560, margin: "4rem auto", padding: "1rem", fontFamily: "system-ui, sans-serif"}}>
     <h1>Betonarka-Manager ERP</h1>
     <p>Vývojová verze · Jádro systému</p>
     {error && <p role="alert">{error}</p>}
@@ -131,10 +131,10 @@ function App() {
           <h3>Moje oprávnění</h3>
           <ul>{detail.permissions.map(p => <li key={p}>{permissionLabels[p] ?? p}</li>)}</ul>
         </section>}
+        {detail && detail.id === selected && detail.enabled_modules.includes("orders") && detail.permissions.includes("orders.view") && <Orders key={selected} organization={selected} plants={detail.plants} permissions={detail.permissions} dispatchEnabled={detail.enabled_modules.includes("dispatch")} canCreate={["crm","catalog","pricing"].every(m=>detail.enabled_modules.includes(m)) && ["crm.view","crm.terms.view","catalog.view","pricing.view","pricing.calculate"].every(p=>detail.permissions.includes(p))} request={request}/>}
         {detail && detail.id === selected && detail.enabled_modules.includes("crm") && detail.permissions.includes("crm.view") && <Customers key={selected} organization={selected} permissions={detail.permissions} request={request}/>}
         {detail && detail.id === selected && detail.enabled_modules.includes("catalog") && detail.permissions.includes("catalog.view") && <Catalog key={selected} organization={selected} permissions={detail.permissions} modules={detail.enabled_modules} request={request}/>}
         {detail && detail.id === selected && ["crm","catalog","pricing"].every(m=>detail.enabled_modules.includes(m)) && ["crm.view","crm.terms.view","catalog.view","pricing.view","pricing.calculate"].every(p=>detail.permissions.includes(p)) && <PriceCalculation key={selected} organization={selected} canOverride={detail.permissions.includes("pricing.override")} request={request}/>}
-        {detail && detail.id === selected && detail.enabled_modules.includes("orders") && detail.permissions.includes("orders.view") && <Orders key={selected} organization={selected} plants={detail.plants} permissions={detail.permissions} canCreate={["crm","catalog","pricing"].every(m=>detail.enabled_modules.includes(m)) && ["crm.view","crm.terms.view","catalog.view","pricing.view","pricing.calculate"].every(p=>detail.permissions.includes(p))} request={request}/>}
         {detail && detail.id === selected && member && detail.permissions.some(p=>["plants.manage","members.manage","modules.manage","audit.view"].includes(p)) && <Administration key={selected} id={selected} allowed={detail.permissions} plants={detail.plants} owner={member.role === "owner"} request={request} onChanged={refreshDetail}/>}
       </>}
     <hr/>
