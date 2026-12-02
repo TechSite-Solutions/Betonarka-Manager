@@ -1,11 +1,14 @@
 import json
-from . import throttle
+from . import throttle, mfa
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.contrib.auth import authenticate, login, logout
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
-from .models import Membership, Organization
+from .models import Membership, Organization, MFADevice
 from .services import PERMISSIONS, has_permission, is_owner, membership_for, visible_plants
 
 @never_cache
@@ -40,7 +43,17 @@ def sign_in(request):
     user = authenticate(request, username=username, password=password)
     if user is None:
         return JsonResponse({"error": "Neplatné přihlašovací údaje."}, status=401)
-    login(request, user)
+    try:
+        with transaction.atomic():
+            locked = get_user_model().objects.select_for_update().get(pk=user.pk)
+            if not locked.is_active or locked.password != user.password:
+                return JsonResponse({"error":"Neplatné přihlašovací údaje."}, status=401)
+            if MFADevice.objects.filter(user=locked).exists():
+                if not mfa.verify_locked(locked, data.get("code")):
+                    return JsonResponse({"error":"Zadejte platný ověřovací nebo záložní kód.", "mfa_required":True}, status=401)
+            login(request, locked, backend=user.backend)
+    except ValidationError:
+        return JsonResponse({"error":"Ověření není dostupné. Kontaktujte správce."}, status=503)
     return JsonResponse({"authenticated": True})
 
 @require_POST
