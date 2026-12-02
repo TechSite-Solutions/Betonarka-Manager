@@ -16,7 +16,7 @@ První spuštění vyžaduje internet pro stažení obrazů a balíčků. Backen
 
 Testy:
 ```sh
-docker compose --env-file .env.erp -f docker-compose.erp.yml exec backend python manage.py test config core -v 2
+docker compose --env-file .env.erp -f docker-compose.erp.yml exec backend python manage.py test config core crm -v 2
 docker compose --env-file .env.erp -f docker-compose.erp.yml exec frontend npm run build
 docker compose --env-file .env.erp -f docker-compose.erp.yml down
 ```
@@ -75,3 +75,11 @@ This is an emergency development procedure, not a self-service reset. It does no
 - Safe module dependency evolution and enforcement by actual business modules; flags are configuration only.
 - Browser end-to-end testing and concurrency coverage, backup/restore, production security review.
 - Preserve the original planner; integrate only after authorization and migration review.
+
+## Phase 2A — Adresář zákazníků (CRM)
+- In Správa systému > Správa modulů, enable Zákazníci. The module is disabled initially. The owner has access; authorized organization-wide employees require crm.view (read), crm.write (write in addition to read) and separately crm.notes (private management notes in addition to read). Grant crm.notes only to authorized management. Plant-restricted staff cannot yet receive these organization-wide permissions; plant-scoped business-operation permissions are a later gate.
+- The Czech phonebook lists active companies and individuals; search by name, contact person, normalized phone, IČO, email and customer code. The customer code is generated once and is not a password or discount authorization. IČO uniqueness is enforced per organization, not globally. IČO is format-checked only; ARES verification and checksum validation are not implemented.
+- Edit the customer with a reason; the version field rejects stale edits. Archive instead of deleting. Contacts and construction sites can be added to a customer; editing/archive of individual contacts and sites will follow. Customer codes and historical IDs remain unchanged through the API.
+- Internal notes have a separate permission and endpoint; ordinary customer detail/search and general audit omit note text. Audit records actor, action, object ID, version, status and changed field names, without duplicating personal contact values. Do not put sensitive data into free-text audit reasons. A controlled correction/retention process for notes is still required before real use.
+- CRM data is shared within a seller organization, never across organizations. Disabling CRM blocks its API and hides the UI without deleting records. Tests include tenant isolation, duplicate IČO, stale writes, archive, permissions, module disable, note isolation and CSRF.
+- Remaining Phase 2 work: contact/site editing, verified corporate portal registration, ARES, individual prices and discount rules, customer ratings and credit control, saved order parameters and links to future orders. No fictitious historical sales or ratings seeded. Use synthetic data only. Do not expose the development server.
