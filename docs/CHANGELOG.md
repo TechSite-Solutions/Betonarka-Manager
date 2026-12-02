@@ -67,3 +67,5 @@ O-01D.2-repeat CI failure observed at 85b200a0c717ca43b147f87a049498d2457f3a25: 
 Next: exact latest executable SHA full CI, expected 151 tests, no new feature until green. O-01E safe legacy import preview/deduplication next; no unreviewed migration or import posting. Browser repeat flow and session concurrency acceptance, Windows helper issue #3, print acceptance and policy-blocked cost/settlement remain open. No real data, merge/deploy. Preserve main and gh-pages.
 
 2026-12-02 — O-01D.2 corrected full CI 151/151 twice; O-01E.1 adds browser-local v3 backup inspection and six Node parser tests to frontend build, no import writes. Exact new-code CI pending.
+
+2026-12-02 — O-01E.1 CI 151/151 backend and six parser tests per build in both environments; O-01E.2 adds manual scoped row mapping/current concrete price and exact-time candidate comparison, Czech UI and two backend regression methods. Exact new-code CI pending.

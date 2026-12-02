@@ -90,7 +90,7 @@ export function Orders({organization,plants,permissions,canCreate,dispatchEnable
     {dispatchEnabled&&<WeekBoard key={organization} organization={organization} plants={plants} permissions={permissions} canCreate={canCreate} request={request} revision={revision} onOpen={openFromBoard} onCreate={createFromBoard} onChanged={()=>{setRepeating(false);setDeliveryEdit(false);setEdit(null);setRevision(n=>n+1);}}/>}
     <header className="crm-header"><div><h2>Objednávky</h2><p>Interní evidence a plánování dodávek</p></div>{write&&canCreate&&<button disabled={busy||!plants.length} onClick={begin}>+ Nová objednávka</button>}</header>
     <p>Interní plán nepotvrzuje termín zákazníkovi ani nerezervuje výrobní či dopravní kapacitu.</p>
-    {write&&canCreate&&<LegacyPreview key={organization}/> }
+    {write&&canCreate&&<LegacyPreview key={organization} base={base} plants={plants} request={request}/> }
     {error&&<p role="alert" className="crm-error">{error}</p>}
     <div className="crm-layout"><aside className="crm-directory">
       <label>Betonárna<select value={filter} onChange={e=>{setFilter(e.target.value);setPage(1);}}><option value="">Všechny dostupné</option>{plants.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>

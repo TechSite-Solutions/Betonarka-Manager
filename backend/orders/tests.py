@@ -600,3 +600,65 @@ class OrderTests(TestCase):
         set_module(self.owner,self.org,"pricing",False,"Synthetic disable")
         self.client.force_login(user)
         self.assertEqual(self.client.get(url).status_code,403)
+
+
+    def test_legacy_mapping_review_current_price_and_possible_duplicates(self):
+        from catalog.models import Calculation
+        first=self.create()
+        cancelled=self.create()
+        self.assertEqual(self.post({"version":1,"status":"cancelled","reason":"Synthetic cancel"},self.url+cancelled["id"]+"/").status_code,200)
+        self.create(self.b)
+        self.assertEqual(self.post({**self.payload(),"scheduled_local":"2027-01-05T08:31"}).status_code,201)
+        revise_price(self.owner,self.org,self.product.pk,None,{"version":1,"unit_price":"4000","reason":"Current synthetic price"})
+        url=self.url+"legacy-review/"
+        data={"plant_id":str(self.a.pk),"customer_id":str(self.customer.pk),"product_id":str(self.product.pk),
+            "quantity":"2.500","scheduled_local":"2027-01-05T08:30","confirm_review_only":True}
+        before=(Order.objects.count(),Calculation.objects.count(),AuditEvent.objects.count())
+        response=self.post(data,url)
+        self.assertEqual(response.status_code,200,response.content)
+        result=response.json()
+        self.assertEqual(result["current_net_total"],"10000.00")
+        self.assertFalse(result["persisted"])
+        self.assertFalse(result["import_eligible"])
+        self.assertEqual({x["order_id"] for x in result["candidates"]},{first["id"],cancelled["id"]})
+        self.assertTrue(all(x["same_product_quantity"] for x in result["candidates"]))
+        self.assertEqual({x["status"] for x in result["candidates"]},{"draft","cancelled"})
+        self.assertFalse(any(x["same_product_quantity"] for x in self.post({**data,"quantity":"3"},url).json()["candidates"]))
+        self.assertEqual(self.post({**data,"scheduled_local":"2027-01-05T09:30"},url).json()["candidates"],[])
+        self.assertEqual((Order.objects.count(),Calculation.objects.count(),AuditEvent.objects.count()),before)
+
+    def test_legacy_mapping_review_validates_scope_and_rejects_writes(self):
+        from catalog.models import Calculation,Product
+        from crm.models import Customer
+        self.client.force_login(self.owner)
+        service=create_product(self.owner,self.org,{"sku":"DEMO-SVC","name":"Synthetic service","category":"service","unit":"ks"})
+        foreign=create_customer(self.other_owner,self.other,{"kind":"company","name":"Foreign synthetic"})
+        url=self.url+"legacy-review/"
+        data={"plant_id":str(self.a.pk),"customer_id":str(self.customer.pk),"product_id":str(self.product.pk),
+            "quantity":"2.5","scheduled_local":"2027-01-05T08:30","confirm_review_only":True}
+        user=get_user_model().objects.create_user(username="synthetic-legacy-mapper")
+        add_member(self.owner,self.org,user,permissions=["orders.view","orders.write","crm.view","crm.terms.view","catalog.view","pricing.view","pricing.calculate"],all_plants=False,plant_ids=[str(self.a.pk)])
+        before=(Order.objects.count(),Calculation.objects.count(),AuditEvent.objects.count())
+        self.client.force_login(user)
+        self.assertEqual(self.post(data,url).status_code,200)
+        for delta in ({"quantity":"0"},{"quantity":"1.0001"},{"quantity":2},{"scheduled_local":"2027-03-28T02:30"},
+            {"product_id":str(service.pk)},{"confirm_review_only":False},{"legacy_status":"confirmed"},{"customer_id":str(uuid4())}):
+            response=self.post({**data,**delta},url)
+            self.assertIn(response.status_code,(400,404),response.content)
+        self.assertEqual(self.post({**data,"customer_id":str(foreign.pk)},url).status_code,404)
+        self.assertEqual(self.post({**data,"plant_id":str(self.b.pk)},url).status_code,403)
+        self.assertEqual(self.client.get(url).status_code,405)
+        c=Client(enforce_csrf_checks=True)
+        c.force_login(user)
+        self.assertEqual(self.post(data,url,c).status_code,403)
+        self.client.force_login(self.staff)
+        self.assertEqual(self.post(data,url).status_code,403)
+        self.client.force_login(self.other_owner)
+        self.assertEqual(self.post(data,url).status_code,404)
+        self.assertEqual((Order.objects.count(),Calculation.objects.count(),AuditEvent.objects.count()),before)
+        self.client.force_login(self.owner)
+        Product.objects.filter(pk=self.product.pk).update(active=False)
+        self.assertEqual(self.post(data,url).status_code,400)
+        Product.objects.filter(pk=self.product.pk).update(active=True)
+        Customer.objects.filter(pk=self.customer.pk).update(active=False)
+        self.assertEqual(self.post(data,url).status_code,400)
