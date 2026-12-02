@@ -65,6 +65,8 @@ def record(actor,org,plant_id,job_id,data):
     stock_access(actor,org,"inventory.move")
     j=get_job(plant,job_id)
     ref=text_field(data,"reference",80,True).upper()
+    if len(ref)>80:
+        raise ValidationError("Číslo výrobní dávky je příliš dlouhé.")
     reason=text_field(data,"reason",500,True)
     request_id=uuid_value(data.get("request_id"))
     qty=number(data.get("quantity_m3"))
