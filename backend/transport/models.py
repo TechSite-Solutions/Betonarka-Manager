@@ -34,6 +34,11 @@ class Trip(models.Model):
     ends_at = models.DateTimeField()
     quantity_m3 = models.DecimalField(max_digits=7,decimal_places=3)
     cancelled = models.BooleanField(default=False)
+    departed_at = models.DateTimeField(null=True,blank=True)
+    loaded_m3 = models.DecimalField(max_digits=7,decimal_places=3,null=True,blank=True)
+    delivered_at = models.DateTimeField(null=True,blank=True)
+    delivered_m3 = models.DecimalField(max_digits=7,decimal_places=3,null=True,blank=True)
+    returned_at = models.DateTimeField(null=True,blank=True)
     version = models.PositiveIntegerField(default=1)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -43,4 +48,7 @@ class Trip(models.Model):
         constraints = [
             models.CheckConstraint(condition=Q(ends_at__gt=F("starts_at")),name="transport_trip_interval"),
             models.CheckConstraint(condition=Q(quantity_m3__gt=0),name="transport_trip_positive"),
+            models.CheckConstraint(condition=Q(departed_at__isnull=True,loaded_m3__isnull=True)|Q(departed_at__isnull=False,loaded_m3__isnull=False,loaded_m3__gt=0,loaded_m3__lte=F("quantity_m3"),cancelled=False),name="transport_departure_valid"),
+            models.CheckConstraint(condition=Q(delivered_at__isnull=True,delivered_m3__isnull=True)|Q(delivered_at__isnull=False,delivered_m3__isnull=False,departed_at__isnull=False,delivered_at__gte=F("departed_at"),delivered_m3__gte=0,delivered_m3__lte=F("loaded_m3")),name="transport_delivery_valid"),
+            models.CheckConstraint(condition=Q(returned_at__isnull=True)|Q(delivered_at__isnull=False,returned_at__gte=F("delivered_at")),name="transport_return_valid"),
         ]
