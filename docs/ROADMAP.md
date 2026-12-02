@@ -38,3 +38,5 @@ Requirements traced; review current code; backend and Czech UI where applicable;
 V-4K tracker: [issue #3](https://github.com/TechSite-Solutions/Betonarka-Manager/issues/3). 109 backend tests logged OK on earlier SHA despite cancelled workflow, 20/20 isolated parser checks on transcribed 4K.3 code. Exact-head full validation still required; status unchanged BLOCKED.
 
 Latest V-4K checkpoint: fully green 4K.2 run 46934534147 (109/109). Current 4K.3 isolated parser 20/20, integration and isolated Compose still unverified. I-01 design prepared only; implementation remains blocked by V-4K. No promotion.
+
+Latest gate evidence: 4K.3 run 46940674828 on a91fafe23ac5e5dc6da2699a5e7ab7ba7bfff06f green, 110/110 in both backend and isolated Compose; frontend builds passed. Reviewed HEAD differs only in docs and Windows validation script. Strict exact-head gate still pending; no application defect identified by this run. I-01 remains planned.
