@@ -19,3 +19,5 @@ Earlier Phase 0–4G: see [ERP-DEVELOPMENT.md](ERP-DEVELOPMENT.md) and Git histo
 2026-12-02 — I-01A backend and Czech UI source implementation; conservative pre-confirmation scope, explicit grant, reservation release, no stock/cost rewrite, regression tests. Full new-code CI pending; no merge/deployment.
 
 2026-12-02 — I-01A static review: guard closure-form navigation, display order/job identifiers, clear form on permission loss; add three synthetic closure regression methods. Latest prior full CI 46941587859 confirmed. New code unverified; no scope expansion.
+
+2026-12-02 — I-01A validation audit: 10006/10006 isolated reservation arithmetic cases passed; opened issue #4, no application changes and no promotion pending full CI.
