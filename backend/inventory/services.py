@@ -86,7 +86,7 @@ def create_storage(actor,org,plant_id,data):
     return get_storage(plant,s.pk)
 
 @transaction.atomic
-def post_movement(actor,org,plant_id,storage_id,data):
+def post_movement(actor,org,plant_id,storage_id,data,*,purchase_net=None):
     org=Organization.objects.select_for_update().get(pk=org.pk)
     authorize(actor,org,"inventory.move")
     plant=require_plant_access(actor,org,plant_id)
@@ -154,5 +154,7 @@ def post_movement(actor,org,plant_id,storage_id,data):
         balance=balance,reverses=target,reason=reason,author=actor)
     m.full_clean()
     m.save()
+    from .valuation import record_movement
+    record_movement(m,plant,prior,purchase_net)
     _audit(org,actor,"inventory.movement_recorded",m,after={"storage_id":str(storage.pk),"sequence":m.sequence,"kind":kind})
     return m
