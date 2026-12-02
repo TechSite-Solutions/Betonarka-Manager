@@ -539,3 +539,55 @@ class OrderTests(TestCase):
         self.client.force_login(self.reader)
         set_module(self.owner,self.org,"dispatch",False,"Disable dispatch")
         self.assertEqual(self.client.get(url).status_code,403)
+
+
+    def test_repeat_suggestions_use_current_catalog_and_no_old_terms(self):
+        from catalog.models import Calculation, Product
+        from crm.models import Customer
+        order=self.create()
+        url=self.url+order["id"]+"/repeat-suggestions/"
+        before=(Order.objects.count(),Calculation.objects.count(),AuditEvent.objects.count())
+        self.assertEqual(self.client.get(url).json(),{"source_order_id":order["id"],
+            "customer":{"id":str(self.customer.pk),"name":self.customer.name,"code":self.customer.code},
+            "products":[{"id":str(self.product.pk),"name":self.product.name,"sku":self.product.sku,"unit":self.product.unit}]})
+        self.assertEqual((Order.objects.count(),Calculation.objects.count(),AuditEvent.objects.count()),before)
+        Product.objects.filter(pk=self.product.pk).update(name="Updated synthetic product")
+        Customer.objects.filter(pk=self.customer.pk).update(name="Updated synthetic customer")
+        revise_price(self.owner,self.org,self.product.pk,None,{"version":1,"unit_price":"4000","reason":"New price"})
+        result=self.client.get(url).json()
+        self.assertEqual(result["products"][0]["name"],"Updated synthetic product")
+        self.assertEqual(result["customer"]["name"],"Updated synthetic customer")
+        preview=process(self.owner,self.org,{"customer_id":result["customer"]["id"],
+            "lines":[{"product_id":result["products"][0]["id"],"quantity":"3"}],"mode":"default"})
+        self.assertEqual(preview["snapshot"]["total"],"12000.00")
+        self.assertEqual(Order.objects.get(pk=order["id"]).calculation.snapshot["total"],"7500.00")
+        Product.objects.filter(pk=self.product.pk).update(active=False)
+        self.assertEqual(self.client.get(url).status_code,400)
+        Product.objects.filter(pk=self.product.pk).update(active=True)
+        Customer.objects.filter(pk=self.customer.pk).update(active=False)
+        self.assertEqual(self.client.get(url).status_code,400)
+
+    def test_repeat_suggestions_scope_permissions_and_read_only(self):
+        from catalog.models import Calculation
+        order=self.create()
+        other=self.create(self.b)
+        url=self.url+order["id"]+"/repeat-suggestions/"
+        user=get_user_model().objects.create_user(username="synthetic-repeat-editor")
+        add_member(self.owner,self.org,user,permissions=["orders.view","orders.write","crm.view","crm.terms.view","catalog.view","pricing.view","pricing.calculate"],all_plants=False,plant_ids=[str(self.a.pk)])
+        before=(Order.objects.count(),Calculation.objects.count(),AuditEvent.objects.count())
+        self.client.force_login(self.reader)
+        self.assertEqual(self.client.get(url).status_code,403)
+        self.client.force_login(self.staff)
+        self.assertEqual(self.client.get(url).status_code,403)
+        self.client.force_login(user)
+        self.assertEqual(self.client.get(url).status_code,200)
+        self.assertEqual(self.client.get(self.url+other["id"]+"/repeat-suggestions/").status_code,404)
+        self.assertEqual(self.post({},url).status_code,405)
+        self.client.force_login(self.other_owner)
+        self.assertEqual(self.client.get(url).status_code,404)
+        self.client.logout()
+        self.assertEqual(self.client.get(url).status_code,401)
+        self.assertEqual((Order.objects.count(),Calculation.objects.count(),AuditEvent.objects.count()),before)
+        set_module(self.owner,self.org,"pricing",False,"Synthetic disable")
+        self.client.force_login(user)
+        self.assertEqual(self.client.get(url).status_code,403)
