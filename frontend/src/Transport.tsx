@@ -1,5 +1,6 @@
 import {useEffect,useState,type FormEvent} from "react";
 import "./customers.css";
+import {RoutePreview} from "./RoutePreview";
 type Request=<T>(url:string,data?:object)=>Promise<T>;
 type Plant={id:string;name:string;timezone?:string};
 type Resource={id:string;kind:string;code:string;name:string;capacity_m3:string|null;boom_m:string|null;active:boolean;version:number};
@@ -34,6 +35,7 @@ function PlantTransport({organization,plant,permissions,request}:{organization:s
   const [day,setDay]=useState(()=>localDay(plant.timezone??"Europe/Prague"));
   const [page,setPage]=useState(1);
   const [trips,setTrips]=useState<TripPage|null>(null);
+  const [showRoute,setShowRoute]=useState(false);
   const [booking,setBooking]=useState({mixer_id:"",driver_id:"",pump_id:"",starts_local:"",ends_local:"",quantity_m3:""});
   const [cancel,setCancel]=useState<Trip|null>(null);
   const [cancelReason,setCancelReason]=useState("");
@@ -62,7 +64,7 @@ function PlantTransport({organization,plant,permissions,request}:{organization:s
     catch(e){setError(e instanceof Error?e.message:"Operaci nelze provést.");}
     finally{setBusy(false);}
   }
-  function select(o:Order|null){setSelected(o);setPage(1);setCancel(null);setExecution(null);setConfirmation(false);setBooking({mixer_id:"",driver_id:"",pump_id:"",starts_local:o?.scheduled_local??"",ends_local:"",quantity_m3:""});}
+  function select(o:Order|null){setShowRoute(false);setSelected(o);setPage(1);setCancel(null);setExecution(null);setConfirmation(false);setBooking({mixer_id:"",driver_id:"",pump_id:"",starts_local:o?.scheduled_local??"",ends_local:"",quantity_m3:""});}
   const chosen=resources.find(r=>r.id===booking.mixer_id&&r.active);
   const remaining=trips?.totals?.remaining_m3;
   const estimate=chosen?.capacity_m3&&remaining!=null?Math.ceil(Math.round(Number(remaining)*1000)/Math.round(Number(chosen.capacity_m3)*1000)):null;
@@ -93,6 +95,8 @@ function PlantTransport({organization,plant,permissions,request}:{organization:s
         {estimate!==null&&<small>Teoretické minimum zbývajících jízd se zvolenou kapacitou: {estimate} (bez posouzení trasy a času).</small>}
         <label>Množství betonu (m³)<input required type="number" min=".001" max={chosen?.capacity_m3??"9999.999"} step=".001" disabled={busy} value={booking.quantity_m3} onChange={e=>setBooking({...booking,quantity_m3:e.target.value})}/></label>
         <label>Začátek rezervace<input type="datetime-local" required disabled={busy} value={booking.starts_local} onChange={e=>setBooking({...booking,starts_local:e.target.value})}/></label>
+        <button type="button" disabled={busy} onClick={()=>setShowRoute(v=>!v)}>{showRoute?"Skrýt odhad trasy":"Odhad trasy Mapy.com"}</button>
+        {showRoute&&<RoutePreview key={selected.id} url={url+"route-preview/"} orderId={selected.id} starts={booking.starts_local} request={request}/>}
         <label>Konec rezervace<input type="datetime-local" required disabled={busy} value={booking.ends_local} onChange={e=>setBooking({...booking,ends_local:e.target.value})}/></label>
         <p>Časové pásmo: {plant.timezone??"Europe/Prague"}. Všechny vybrané zdroje jsou rezervovány na celý interval.</p>
         <button disabled={busy||!trips?.totals||remaining==null||Number(remaining)<=0}>Rezervovat jízdu</button>
