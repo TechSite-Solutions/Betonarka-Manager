@@ -4,6 +4,7 @@ import { Administration } from "./Administration";
 import { AccountSecurity } from "./AccountSecurity";
 import { Customers } from "./Customers";
 import { Catalog } from "./Catalog";
+import { PriceCalculation } from "./PriceCalculation";
 
 type Organization = { id: string; name: string; role: string; permissions: string[] };
 type Session = { authenticated: boolean; username?: string; organizations?: Organization[] };
@@ -131,6 +132,7 @@ function App() {
         </section>}
         {detail && detail.id === selected && detail.enabled_modules.includes("crm") && detail.permissions.includes("crm.view") && <Customers key={selected} organization={selected} permissions={detail.permissions} request={request}/>}
         {detail && detail.id === selected && detail.enabled_modules.includes("catalog") && detail.permissions.includes("catalog.view") && <Catalog key={selected} organization={selected} permissions={detail.permissions} modules={detail.enabled_modules} request={request}/>}
+        {detail && detail.id === selected && ["crm","catalog","pricing"].every(m=>detail.enabled_modules.includes(m)) && ["crm.view","crm.terms.view","catalog.view","pricing.view","pricing.calculate"].every(p=>detail.permissions.includes(p)) && <PriceCalculation key={selected} organization={selected} canOverride={detail.permissions.includes("pricing.override")} request={request}/>}
         {detail && detail.id === selected && member && detail.permissions.some(p=>["plants.manage","members.manage","modules.manage","audit.view"].includes(p)) && <Administration key={selected} id={selected} allowed={detail.permissions} plants={detail.plants} owner={member.role === "owner"} request={request} onChanged={refreshDetail}/>}
       </>}
     <hr/>
