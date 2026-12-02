@@ -71,6 +71,7 @@ urlpatterns = [
     path("api/v1/organizations/<uuid:organization_id>/production/<uuid:plant_id>/availability/", job_views.availability),
     path("api/v1/organizations/<uuid:organization_id>/production/<uuid:plant_id>/raw-waste/", raw_waste_views.observations),
     path("api/v1/organizations/<uuid:organization_id>/production/<uuid:plant_id>/raw-waste/options/", raw_waste_views.options),
+    path("api/v1/organizations/<uuid:organization_id>/production/<uuid:plant_id>/raw-waste/<uuid:observation_id>/ledger-review/", raw_waste_views.ledger_review),
     path("api/v1/organizations/<uuid:organization_id>/production/<uuid:plant_id>/jobs/", job_views.jobs),
     path("api/v1/organizations/<uuid:organization_id>/production/<uuid:plant_id>/jobs/options/<uuid:order_id>/", job_views.options),
     path("api/v1/organizations/<uuid:organization_id>/production/<uuid:plant_id>/jobs/<uuid:job_id>/cancel/", job_views.cancel),

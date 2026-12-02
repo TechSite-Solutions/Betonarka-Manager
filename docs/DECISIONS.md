@@ -26,3 +26,5 @@ D-15 (proposed limited policy): I-01A partial unconfirmed, undeparted job closur
 D-16 (proposed limited policy): one measured concrete waste observation per existing batch before confirmation/departure, no raw-stock or monetary posting, block void and subsequent confirmation pending reconciliation. No inference of usable quantity; real operational use and correction/disposition require approval.
 
 D-17 (proposed limited policy): raw material loss measurement registry only; pending reconciliation, not an inventory issue. No inference from book balance; no automatic cost, cross-source match, correction or disposal. Posting requires traceable nonduplicate stock issue and agreed policy; synthetic development only.
+
+D-18 (engineering design): read-only raw loss ledger review of exact storage only; same-quantity indicator never proof or automatic settlement. Persistent link, posting, reversal and source policies remain unapproved.

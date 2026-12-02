@@ -906,3 +906,81 @@ class ProductionTests(TestCase):
         self.assertEqual(self.client.get(self.other_base+"raw-waste/").status_code,403)
         self.assertEqual(self.client.post(path,data,content_type="application/json").status_code,200)
         self.assertEqual(RawWasteObservation.objects.count(),1)
+
+    def test_raw_waste_ledger_review_is_read_only_scoped_and_not_a_match(self):
+        from .models import RawWasteObservation
+        from inventory.models import ValuationEvent
+        from core.models import AuditEvent
+        self.client.force_login(self.owner)
+        storage=self.stock(self.cement,"100")
+        other=self.stock(self.cement,"80",code="OTHER-RAW-SOURCE")
+        path=self.base+"raw-waste/"
+        data={"storage_id":str(storage.pk),"request_id":str(uuid4()),"quantity":"5.125","unit":"kg",
+              "reference":"DEMO-REVIEW","reason":"Measured synthetic loss","confirm_measured":True}
+        response=self.client.post(path,data,content_type="application/json")
+        self.assertEqual(response.status_code,200,response.content)
+        oid=response.json()["id"]
+        issue=post_movement(self.owner,self.org,self.a.pk,storage.pk,{"kind":"issue","quantity":"5.125",
+            "sequence":1,"request_id":str(uuid4()),"reason":"Unrelated equal quantity"})
+        reversal=post_movement(self.owner,self.org,self.a.pk,storage.pk,{"kind":"reversal","reverses":str(issue.pk),
+            "sequence":2,"request_id":str(uuid4()),"reason":"Synthetic reversal"})
+        count=post_movement(self.owner,self.org,self.a.pk,storage.pk,{"kind":"count","quantity":"94.875",
+            "sequence":3,"request_id":str(uuid4()),"reason":"Unrelated count decrease"})
+        receipt=post_movement(self.owner,self.org,self.a.pk,storage.pk,{"kind":"receipt","quantity":"1",
+            "sequence":4,"request_id":str(uuid4()),"reason":"Synthetic receipt"})
+        before=(Movement.objects.count(),ValuationEvent.objects.count(),RawWasteObservation.objects.count(),AuditEvent.objects.count())
+        review=path+oid+"/ledger-review/"
+        response=self.client.get(review)
+        self.assertEqual(response.status_code,200,response.content)
+        row=response.json()
+        self.assertEqual(row["basis"],"manual_ledger_review_only")
+        self.assertEqual(row["book_balance"],"95.875")
+        self.assertTrue(row["unit_matches"])
+        self.assertEqual(row["observation"]["reconciliation_status"],"pending")
+        moves=row["movements"]
+        self.assertEqual([m["sequence"] for m in moves],[5,4,3,2,1])
+        self.assertEqual(moves[0]["id"],str(receipt.pk))
+        self.assertEqual(moves[1]["id"],str(count.pk))
+        self.assertFalse(moves[1]["same_issue_quantity"])
+        self.assertEqual(moves[2]["id"],str(reversal.pk))
+        self.assertEqual(moves[3]["id"],str(issue.pk))
+        self.assertTrue(moves[3]["same_issue_quantity"])
+        self.assertTrue(moves[3]["is_reversed"])
+        self.assertFalse(moves[3]["batch_linked"])
+        self.assertFalse(moves[3]["purchase_linked"])
+        self.assertNotIn("issue_cost",moves[3])
+        self.assertNotIn("value",moves[3])
+        self.assertEqual(self.client.get(review+"?page=2").json()["movements"],[])
+        self.assertEqual(self.client.get(review+"?page=0").status_code,400)
+        self.assertEqual(self.client.get(path+str(uuid4())+"/ledger-review/").status_code,404)
+        self.assertEqual(self.client.get(review.replace(self.base,self.other_base)).status_code,404)
+        self.assertEqual(self.client.post(review,{},content_type="application/json").status_code,405)
+        self.client.force_login(self.worker)
+        self.assertEqual(self.client.get(review).status_code,200)
+        self.assertEqual(self.client.get(review.replace(self.base,self.other_base)).status_code,403)
+        self.client.force_login(self.foreign)
+        self.assertEqual(self.client.get(review).status_code,404)
+        self.assertEqual((Movement.objects.count(),ValuationEvent.objects.count(),RawWasteObservation.objects.count(),AuditEvent.objects.count()),before)
+
+    def test_raw_waste_ledger_review_identifies_batch_inputs_and_unknown_balance(self):
+        self.client.force_login(self.owner)
+        job,url,payload,cement,sand=self.prepare_batch()
+        batch=self.record_batch(url,payload)
+        self.assertEqual(batch.status_code,201,batch.content)
+        path=self.base+"raw-waste/"
+        data={"storage_id":str(cement.pk),"request_id":str(uuid4()),"quantity":"1250","unit":"kg",
+              "reference":"DEMO-REVIEW-BATCH","reason":"Measured synthetic loss","confirm_measured":True}
+        response=self.client.post(path,data,content_type="application/json")
+        self.assertEqual(response.status_code,200,response.content)
+        review=path+response.json()["id"]+"/ledger-review/"
+        row=self.client.get(review).json()
+        self.assertTrue(row["movements"][0]["batch_linked"])
+        self.assertTrue(row["movements"][0]["same_issue_quantity"])
+        self.assertEqual(row["observation"]["reconciliation_status"],"pending")
+        uninitialized=self.stock(self.sand,code="UNINITIALIZED-RAW")
+        response=self.client.post(path,{**data,"storage_id":str(uninitialized.pk),"unit":"t",
+            "quantity":"0.125","reference":"DEMO-REVIEW-UNKNOWN","request_id":str(uuid4())},content_type="application/json")
+        self.assertEqual(response.status_code,200,response.content)
+        unknown=self.client.get(path+response.json()["id"]+"/ledger-review/").json()
+        self.assertIsNone(unknown["book_balance"])
+        self.assertEqual(unknown["movements"],[])

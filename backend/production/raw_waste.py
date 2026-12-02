@@ -1,14 +1,15 @@
 """Evidence-only raw material loss. No stock, valuation or production mutation."""
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Exists,OuterRef
 from core.models import Organization
 from core.services import _audit,require_plant_access
 from catalog.calculation import uuid_value
 from crm.services import text_field
-from inventory.models import Storage
-from inventory.services import authorize as stock_access,number,fmt
+from inventory.models import Storage,Movement,PurchaseReceipt
+from inventory.services import authorize as stock_access,number,fmt,get_storage,movement_json
 from .services import authorize
-from .models import RawWasteObservation
+from .models import RawWasteObservation,BatchInput
 
 UNITS=("kg","t","m3")
 
@@ -68,3 +69,32 @@ def observe(actor,org,plant_id,data):
         after={"plant_id":str(plant.pk),"storage_id":str(storage.pk),"quantity":fmt(quantity),"unit":unit,
                "reconciliation_status":"pending"},reason=reason)
     return w
+
+
+@transaction.atomic
+def ledger_review(actor,org,plant_id,observation_id,page):
+    """Show existing records for human review, never infer or post a settlement."""
+    org=Organization.objects.select_for_update().get(pk=org.pk)
+    plant=access(actor,org,plant_id)
+    observation=rows(plant).filter(pk=observation_id).first()
+    if observation is None:
+        raise RawWasteObservation.DoesNotExist()
+    storage=get_storage(plant,observation.storage_id)
+    unit_matches=storage.product.unit==observation.unit
+    movements=Movement.objects.filter(storage=storage).select_related("author").annotate(
+        is_reversed=Exists(Movement.objects.filter(reverses_id=OuterRef("pk"))),
+        batch_linked=Exists(BatchInput.objects.filter(movement_id=OuterRef("pk"))),
+        purchase_linked=Exists(PurchaseReceipt.objects.filter(movement_id=OuterRef("pk"))),
+    ).order_by("-sequence","id")
+    records=list(movements[(page-1)*50:page*50+1])
+    result=[]
+    for m in records[:50]:
+        row=movement_json(m)
+        row.update({"is_reversed":m.is_reversed,"batch_linked":m.batch_linked,
+            "purchase_linked":m.purchase_linked,
+            "same_issue_quantity":unit_matches and m.kind=="issue" and -m.delta==observation.quantity})
+        result.append(row)
+    return {"observation":serialize(observation),"book_balance":fmt(storage.latest_balance),
+        "storage_unit":storage.product.unit,"unit_matches":unit_matches,
+        "movements":result,"has_next":len(records)>50,"page":page,
+        "basis":"manual_ledger_review_only"}

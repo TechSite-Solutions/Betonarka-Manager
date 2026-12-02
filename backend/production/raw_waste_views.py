@@ -8,6 +8,7 @@ from core.admin_views import scoped,body,fail
 from catalog.views import page_number
 from inventory.models import Storage
 from . import raw_waste as svc
+from .models import RawWasteObservation
 
 @never_cache
 @require_GET
@@ -41,4 +42,18 @@ def observations(request,organization_id,plant_id):
     except Storage.DoesNotExist:
         return JsonResponse({"error":"Místo suroviny nenalezeno."},status=404)
     except (PermissionDenied,ValidationError,IntegrityError) as exc:
+        return fail(exc)
+
+
+@never_cache
+@require_GET
+def ledger_review(request,organization_id,plant_id,observation_id):
+    org,error=scoped(request,organization_id)
+    if error is not None:
+        return error
+    try:
+        return JsonResponse(svc.ledger_review(request.user,org,plant_id,observation_id,page_number(request)))
+    except (RawWasteObservation.DoesNotExist,Storage.DoesNotExist):
+        return JsonResponse({"error":"Měření nebo místo suroviny nenalezeno."},status=404)
+    except (PermissionDenied,ValidationError) as exc:
         return fail(exc)
