@@ -6,7 +6,9 @@ from django.db import transaction
 from uuid import UUID
 from .models import AuditEvent, Grant, Membership, ModuleState, Organization, Plant, PlantAccess
 
-PERMISSIONS = frozenset({"plants.manage", "members.manage", "modules.manage", "audit.view", "crm.view", "crm.write", "crm.notes", "crm.terms.view", "crm.terms.write", "catalog.view", "catalog.write", "pricing.view", "pricing.write", "pricing.calculate", "pricing.override"})
+PERMISSIONS = frozenset({"plants.manage", "members.manage", "modules.manage", "audit.view", "crm.view", "crm.write", "crm.notes", "crm.terms.view", "crm.terms.write", "catalog.view", "catalog.write", "pricing.view", "pricing.write", "pricing.calculate", "pricing.override", "orders.view", "orders.write", "orders.plan"})
+# These grants are capabilities only; every resource lookup must enforce plant scope.
+PLANT_PERMISSIONS = frozenset({"orders.view", "orders.write", "orders.plan"})
 OPTIONAL_MODULES = frozenset({"crm", "catalog", "pricing", "orders", "dispatch", "transport", "production", "inventory", "invoicing", "payments", "documents", "shop", "analytics", "integrations", "employees"})
 
 # Prerequisites for operational features; activation is not a claim of implementation.
@@ -33,7 +35,7 @@ def has_permission(user, organization, permission):
     if is_owner(user, organization):
         return True
     member = membership_for(user, organization)
-    return bool(member and member.all_plants and member.role != Membership.Role.OWNER and member.grants.filter(permission=permission).exists())
+    return bool(member and (member.all_plants or permission in PLANT_PERMISSIONS) and member.role != Membership.Role.OWNER and member.grants.filter(permission=permission).exists())
 
 def require(user, organization, permission):
     if not has_permission(user, organization, permission):
@@ -90,7 +92,7 @@ def change_member(actor, org, member_id, *, active, role, permissions, reason):
         raise PermissionDenied("Účet majitele nelze touto operací změnit.")
     if role not in {Membership.Role.STAFF, Membership.Role.DEPUTY} or not permissions <= PERMISSIONS:
         raise ValidationError("Neplatná role nebo oprávnění.")
-    if not member.all_plants and permissions:
+    if not member.all_plants and not permissions <= PLANT_PERMISSIONS:
         raise ValidationError("Oprávnění pro správu organizace vyžadují přístup ke všem betonárnám.")
     before = {"active": member.active, "role": member.role, "permissions": sorted(member.grants.values_list("permission", flat=True))}
     member.active = active
@@ -156,7 +158,7 @@ def validate_plant_scope(org, all_plants, plant_ids, permissions=()):
         raise ValidationError("Neplatná betonárna.")
     if all_plants and ids:
         raise ValidationError("Vyberte všechny nebo jednotlivé betonárny.")
-    if not all_plants and permissions:
+    if not all_plants and not set(permissions) <= PLANT_PERMISSIONS:
         raise ValidationError("Správa organizace vyžaduje přístup ke všem betonárnám.")
     if org.plants.filter(pk__in=ids).count()!=len(ids):
         raise ValidationError("Neplatná betonárna.")
