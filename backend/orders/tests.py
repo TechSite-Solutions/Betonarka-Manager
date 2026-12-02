@@ -267,3 +267,94 @@ class OrderTests(TestCase):
         set_module(self.owner,self.org,"dispatch",False,"Disable dispatch")
         self.assertEqual(self.client.get(url,{"week":"2027-01-04"}).status_code,403)
         self.assertEqual(PlannerItem.objects.count(),1)
+
+
+    def test_delivery_correction_preserves_snapshot_and_redacts_audit(self):
+        order=self.create()
+        url=self.url+order["id"]+"/delivery/"
+        choices=self.client.get(url).json()
+        self.assertTrue(choices["eligible"])
+        self.assertEqual(choices["choices"]["sites"][0]["id"],str(self.site.pk))
+        self.assertEqual(choices["choices"]["contacts"][0]["id"],str(self.contact.pk))
+        old=order["delivery"]
+        data={"version":1,"address_mode":"manual","contact_mode":"keep","address":"New synthetic address",
+            "reason":"Synthetic delivery correction","confirm_delivery_change":True}
+        response=self.post(data,url)
+        self.assertEqual(response.status_code,200,response.content)
+        changed=response.json()
+        self.assertEqual(changed["delivery"],{**old,"site_id":None,"site_name":"","address":"New synthetic address"})
+        self.assertEqual(changed["version"],2)
+        for key in ("calculation","total","status","scheduled_local","fulfillment","confirmed_at"):
+            self.assertEqual(changed[key],order[key])
+        self.assertEqual(self.post(data,url).status_code,400)
+        self.assertEqual(self.post({**data,"version":2},url).status_code,400)
+        self.assertEqual(self.post({**data,"version":2,"address_mode":"keep","contact_mode":"manual",
+            "contact_name":"Synthetic contact","email":"invalid"},url).status_code,400)
+        contact={"version":2,"address_mode":"keep","contact_mode":"manual","contact_name":"One-off synthetic",
+            "phone":"000000003","email":"demo@example.invalid","reason":"Synthetic contact correction","confirm_delivery_change":True}
+        response=self.post(contact,url)
+        self.assertEqual(response.status_code,200,response.content)
+        self.assertEqual(response.json()["delivery"]["address"],"New synthetic address")
+        self.assertEqual(response.json()["delivery"]["contact_id"],None)
+        self.assertEqual(response.json()["delivery"]["phone"],"000000003")
+        self.assertEqual(self.customer.contacts.count(),1)
+        self.assertEqual(self.customer.sites.count(),1)
+        options=self.client.get(url).json()
+        restored={"version":3,"address_mode":"site","site_id":str(self.site.pk),"contact_mode":"contact",
+            "contact_id":str(self.contact.pk),"source_fingerprint":options["source_fingerprint"],
+            "reason":"Synthetic restore","confirm_delivery_change":True}
+        self.assertEqual(self.post({**restored,"site_id":str(self.foreign_site.pk)},url).status_code,400)
+        self.assertEqual(self.post({**restored,"source_fingerprint":"stale"},url).status_code,400)
+        # Directory update after options must not silently change a selected snapshot.
+        add_child(self.owner,self.org,self.customer.pk,"sites",{"name":"New synthetic site","address":"Synthetic new site"})
+        self.assertEqual(self.post(restored,url).status_code,400)
+        restored["source_fingerprint"]=self.client.get(url).json()["source_fingerprint"]
+        response=self.post(restored,url)
+        self.assertEqual(response.status_code,200,response.content)
+        self.assertEqual(response.json()["delivery"],old)
+        self.assertEqual(response.json()["version"],4)
+        events=AuditEvent.objects.filter(action="order.delivery_changed",object_id=order["id"])
+        self.assertEqual(events.count(),3)
+        for event in events:
+            for field in ("delivery","address","contact_name","phone","email"):
+                self.assertNotIn(field,event.before)
+                self.assertNotIn(field,event.after)
+        self.assertEqual(response.json()["history"][0]["action"],"order.delivery_changed")
+
+    def test_delivery_correction_scope_and_state_guards(self):
+        order=self.create()
+        other=self.create(self.b)
+        url=self.url+order["id"]+"/delivery/"
+        data={"version":1,"address_mode":"manual","contact_mode":"keep","address":"Synthetic corrected address",
+            "reason":"Synthetic change","confirm_delivery_change":True}
+        user=get_user_model().objects.create_user(username="synthetic-delivery-editor")
+        add_member(self.owner,self.org,user,permissions=["orders.view","orders.write","orders.delivery.write"],
+            all_plants=False,plant_ids=[str(self.a.pk)])
+        self.client.force_login(self.staff)
+        self.assertEqual(self.client.get(url).status_code,403)
+        self.assertEqual(self.post(data,url).status_code,403)
+        self.client.force_login(self.reader)
+        self.assertEqual(self.client.get(url).status_code,403)
+        self.client.force_login(user)
+        before=AuditEvent.objects.count()
+        self.assertEqual(self.client.get(url).status_code,200)
+        self.assertEqual(AuditEvent.objects.count(),before)
+        self.assertEqual(self.client.get(self.url+other["id"]+"/delivery/").status_code,404)
+        for delta in ({"version":True},{"confirm_delivery_change":False},{"address":""},{"contact_mode":"invalid"},{"reason":""}):
+            self.assertEqual(self.post({**data,**delta},url).status_code,400,delta)
+        c=Client(enforce_csrf_checks=True)
+        c.force_login(user)
+        self.assertEqual(self.post(data,url,c).status_code,403)
+        self.client.force_login(self.other_owner)
+        self.assertEqual(self.client.get(url).status_code,404)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.post({"version":1,"status":"planned","reason":"Plan"},self.url+order["id"]+"/").status_code,200)
+        self.client.force_login(user)
+        self.assertEqual(self.post({**data,"version":2},url).status_code,403)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.post({"version":2,"status":"cancelled","reason":"Cancel"},self.url+order["id"]+"/").status_code,200)
+        self.assertFalse(self.client.get(url).json()["eligible"])
+        self.assertEqual(self.post({**data,"version":3},url).status_code,400)
+        self.assertEqual(AuditEvent.objects.filter(action="order.delivery_changed").count(),0)
+        set_module(self.owner,self.org,"orders",False,"Synthetic disable")
+        self.assertEqual(self.client.get(url).status_code,403)

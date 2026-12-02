@@ -51,3 +51,18 @@ def order(request,organization_id,order_id):
         return JsonResponse(svc.detail(o))
     except (PermissionDenied,ValidationError,IntegrityError,Order.DoesNotExist) as exc:
         return failure(exc)
+
+
+@never_cache
+@csrf_protect
+@require_http_methods(["GET","POST"])
+def delivery(request,organization_id,order_id):
+    from . import delivery as svc_delivery
+    org,error=scoped(request,organization_id)
+    if error is not None:
+        return error
+    try:
+        result=svc_delivery.change(request.user,org,order_id,body(request)) if request.method=="POST" else svc_delivery.options(request.user,org,order_id)
+        return JsonResponse(result)
+    except (PermissionDenied,ValidationError,IntegrityError,Order.DoesNotExist) as exc:
+        return failure(exc)

@@ -1,6 +1,7 @@
 import {useEffect,useState,useRef,type FormEvent} from "react";
 import "./customers.css";
 import {WeekBoard} from "./WeekBoard";
+import {DeliveryEditor} from "./DeliveryEditor";
 type Request=<T>(url:string,data?:object)=>Promise<T>;
 type Plant={id:string;name:string;timezone?:string};
 type Calc={id:string;customer_name:string;total:string;created_at:string};
@@ -38,9 +39,12 @@ export function Orders({organization,plants,permissions,canCreate,dispatchEnable
   const [address,setAddress]=useState("");
   const [edit,setEdit]=useState<{version:number;scheduled_local:string;status:string}|null>(null);
   const [reason,setReason]=useState("");
+  const [deliveryEdit,setDeliveryEdit]=useState(false);
+  const deliveryWrite=write&&permissions.includes("orders.delivery.write");
+  useEffect(()=>{if(!deliveryWrite)setDeliveryEdit(false);},[deliveryWrite]);
   const cardRef=useRef<HTMLElement|null>(null);
-  function openFromBoard(id:string){setSelected(id);setCreating(false);setEdit(null);setError("");cardRef.current?.scrollIntoView({block:"start"});}
-  function createFromBoard(id:string,local:string){begin();setPlant(id);setWhen(local);cardRef.current?.scrollIntoView({block:"start"}); }
+  function openFromBoard(id:string){if(busy)return;setDeliveryEdit(false);setSelected(id);setCreating(false);setEdit(null);setError("");cardRef.current?.scrollIntoView({block:"start"});}
+  function createFromBoard(id:string,local:string){if(busy)return;begin();setPlant(id);setWhen(local);cardRef.current?.scrollIntoView({block:"start"}); }
 
   useEffect(()=>{
     let cancelled=false;setRows(null);
@@ -78,16 +82,16 @@ export function Orders({organization,plants,permissions,canCreate,dispatchEnable
     catch(e){setError(e instanceof Error?e.message:"Změnu nelze uložit.");}
     finally{setBusy(false);}
   }
-  function begin(){setCreating(true);setSelected("");setEdit(null);setCalc(null);setCustomer(null);setPlant(plants[0]?.id??"");setWhen("");setSite("");setContact("");setAddress("");setError("");}
+  function begin(){setDeliveryEdit(false);setCreating(true);setSelected("");setEdit(null);setCalc(null);setCustomer(null);setPlant(plants[0]?.id??"");setWhen("");setSite("");setContact("");setAddress("");setError("");}
   return <section className="crm">
-    {dispatchEnabled&&<WeekBoard organization={organization} plants={plants} permissions={permissions} canCreate={canCreate} request={request} revision={revision} onOpen={openFromBoard} onCreate={createFromBoard} onChanged={()=>{setEdit(null);setRevision(n=>n+1);}}/>}
+    {dispatchEnabled&&<WeekBoard organization={organization} plants={plants} permissions={permissions} canCreate={canCreate} request={request} revision={revision} onOpen={openFromBoard} onCreate={createFromBoard} onChanged={()=>{setDeliveryEdit(false);setEdit(null);setRevision(n=>n+1);}}/>}
     <header className="crm-header"><div><h2>Objednávky</h2><p>Interní evidence a plánování dodávek</p></div>{write&&canCreate&&<button disabled={busy||!plants.length} onClick={begin}>+ Nová objednávka</button>}</header>
     <p>Interní plán nepotvrzuje termín zákazníkovi ani nerezervuje výrobní či dopravní kapacitu.</p>
     {error&&<p role="alert" className="crm-error">{error}</p>}
     <div className="crm-layout"><aside className="crm-directory">
       <label>Betonárna<select value={filter} onChange={e=>{setFilter(e.target.value);setPage(1);}}><option value="">Všechny dostupné</option>{plants.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
       <label>Stav<select value={statusFilter} onChange={e=>{setStatusFilter(e.target.value);setPage(1);}}><option value="">Všechny stavy</option>{Object.entries(statuses).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
-      {rows===null?<p>Načítání…</p>:!rows.orders.length?<p>Žádné objednávky.</p>:rows.orders.map(o=><button type="button" className={"crm-person"+(selected===o.id?" selected":"")} key={o.id} disabled={busy} onClick={()=>{setSelected(o.id);setCreating(false);setEdit(null);setError("");}}><span><strong>{o.customer_name}</strong><small>{o.scheduled_local.replace("T"," ")} · {o.plant_name}</small><small>{statuses[o.status]} · {money(o.total)}</small></span></button>)}
+      {rows===null?<p>Načítání…</p>:!rows.orders.length?<p>Žádné objednávky.</p>:rows.orders.map(o=><button type="button" className={"crm-person"+(selected===o.id?" selected":"")} key={o.id} disabled={busy} onClick={()=>{setDeliveryEdit(false);setSelected(o.id);setCreating(false);setEdit(null);setError("");}}><span><strong>{o.customer_name}</strong><small>{o.scheduled_local.replace("T"," ")} · {o.plant_name}</small><small>{statuses[o.status]} · {money(o.total)}</small></span></button>)}
       <div className="crm-pages"><button disabled={page<=1||busy} onClick={()=>setPage(n=>n-1)}>Předchozí</button><span>{page}</span><button disabled={!rows?.has_next||busy} onClick={()=>setPage(n=>n+1)}>Další</button></div>
     </aside><article className="crm-card" ref={cardRef}>
       {creating&&canCreate&&write?<form onSubmit={create} className="crm-form">
@@ -102,12 +106,13 @@ export function Orders({organization,plants,permissions,canCreate,dispatchEnable
           <label>Kontaktní osoba<select disabled={busy} value={contact} onChange={e=>setContact(e.target.value)}><option value="">Hlavní kontakt zákazníka</option>{customer.contacts.map(c=><option key={c.id} value={c.id}>{c.name} · {c.phone}</option>)}</select></label>
           <button disabled={busy}>Vytvořit rozpracovanou objednávku</button></>}
         <button type="button" disabled={busy} onClick={()=>setCreating(false)}>Zrušit</button>
-      </form>:detail&&detail.id===selected?<><header className="crm-header"><div><h3>{detail.customer_name}</h3><p>{detail.customer_code} · {statuses[detail.status]}</p><small>{detail.id}</small></div>{write&&detail.status!=="cancelled"&&!detail.confirmed_at&&(detail.status!=="planned"||plan)&&!edit&&<button disabled={busy} onClick={()=>{setEdit({version:detail.version,scheduled_local:detail.scheduled_local,status:detail.status});setReason("");}}>Upravit termín / stav</button>}</header>
+      </form>:detail&&detail.id===selected?<><header className="crm-header"><div><h3>{detail.customer_name}</h3><p>{detail.customer_code} · {statuses[detail.status]}</p><small>{detail.id}</small></div>{write&&detail.status!=="cancelled"&&!detail.confirmed_at&&(detail.status!=="planned"||plan)&&!edit&&!deliveryEdit&&<button disabled={busy} onClick={()=>{setEdit({version:detail.version,scheduled_local:detail.scheduled_local,status:detail.status});setReason("");}}>Upravit termín / stav</button>}{deliveryWrite&&detail.status!=="cancelled"&&!detail.confirmed_at&&(detail.status!=="planned"||plan)&&!edit&&!deliveryEdit&&<button type="button" disabled={busy} onClick={()=>setDeliveryEdit(true)}>Upravit údaje dodání</button>}</header>
         {edit&&<form className="crm-form" onSubmit={save}><label>Datum a čas ({detail.timezone})<input type="datetime-local" required disabled={busy} value={edit.scheduled_local} onChange={e=>setEdit({...edit,scheduled_local:e.target.value})}/></label><label>Stav<select disabled={busy} value={edit.status} onChange={e=>setEdit({...edit,status:e.target.value})}><option value="draft">Rozpracováno</option>{plan&&<option value="planned">Interně naplánováno</option>}<option value="cancelled">Zrušeno</option></select></label><label>Důvod změny<input required maxLength={500} disabled={busy} value={reason} onChange={e=>setReason(e.target.value)}/></label><div><button disabled={busy}>Uložit</button> <button type="button" disabled={busy} onClick={()=>setEdit(null)}>Zpět</button></div></form>}
-        <dl><div><dt>Betonárna</dt><dd>{detail.plant_name}</dd></div><div><dt>Termín</dt><dd>{detail.scheduled_local.replace("T"," ")} · {detail.timezone}</dd></div><div><dt>Adresa</dt><dd>{detail.delivery.address}</dd></div><div><dt>Kontakt</dt><dd>{detail.delivery.contact_name} · {detail.delivery.phone}</dd></div><div><dt>Vytvořil</dt><dd>{detail.created_by}</dd></div></dl>
+        {deliveryEdit&&deliveryWrite&&<DeliveryEditor key={detail.id} url={endpoint+detail.id+"/delivery/"} orderId={detail.id} request={request} onBusy={setBusy} onClose={()=>setDeliveryEdit(false)} onSaved={()=>{setDeliveryEdit(false);setRevision(n=>n+1);}}/>}
+        <dl><div><dt>Betonárna</dt><dd>{detail.plant_name}</dd></div><div><dt>Termín</dt><dd>{detail.scheduled_local.replace("T"," ")} · {detail.timezone}</dd></div><div><dt>Adresa</dt><dd>{detail.delivery.address}</dd></div><div><dt>Kontakt</dt><dd>{detail.delivery.contact_name} · {detail.delivery.phone} · {detail.delivery.email}</dd></div><div><dt>Vytvořil</dt><dd>{detail.created_by}</dd></div></dl>
         <h4>Plnění dodávky betonu</h4><p>{detail.confirmed_at?"Potvrzení zákazníkem zaznamenáno":"Bez zaznamenaného potvrzení"}</p><dl>{([["Objednáno",detail.fulfillment.ordered_m3],["Rezervováno",detail.fulfillment.reserved_m3],["Naloženo celkem",detail.fulfillment.loaded_m3],["Na cestě",detail.fulfillment.in_transit_m3],["Dodáno",detail.fulfillment.delivered_m3],["Zbývá dodat",detail.fulfillment.undelivered_m3]] as [string,string|null][]).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v===null?"Neznámé":Number(v).toLocaleString("cs-CZ",{maximumFractionDigits:3})+" m³"}</dd></div>)}</dl><p>Otevřené jízdy: {detail.fulfillment.open_trips} · {detail.fulfillment.status==="complete"?"Objem betonu dodán, všechny jízdy ukončeny":"Plnění není uzavřeno"}</p>{detail.fulfillment.underallocated&&<p role="alert">Část potvrzeného objemu není přidělena k jízdám.</p>}<small>Stavy jízd a potvrzení se spravují v modulu Doprava. Pro změnu zobrazení obnovte data.</small>
         <h4>Položky podle uložené kalkulace</h4>{detail.calculation.lines.map(l=><div key={l.product_id} className="crm-line">{l.name} · {l.quantity} {l.unit==="m3"?"m³":l.unit} · {money(l.net)}</div>)}<p><strong>Celkem bez DPH: {money(detail.total)}</strong></p>
-        <h4>Historie změn (posledních 100)</h4>{detail.history.map((h,i)=><details key={i}><summary>{h.actor} · {new Date(h.created_at).toLocaleString("cs-CZ",{timeZone:"Europe/Prague"})} · {h.action==="order.created"?"Vytvoření":h.action==="order.confirmed"?"Potvrzení":h.action==="order.confirmation_withdrawn"?"Odvolání potvrzení":"Změna"}</summary><p>{h.reason}</p><pre style={{whiteSpace:"pre-wrap"}}>{JSON.stringify({před:h.before,po:h.after},null,2)}</pre></details>)}
+        <h4>Historie změn (posledních 100)</h4>{detail.history.map((h,i)=><details key={i}><summary>{h.actor} · {new Date(h.created_at).toLocaleString("cs-CZ",{timeZone:"Europe/Prague"})} · {h.action==="order.created"?"Vytvoření":h.action==="order.confirmed"?"Potvrzení":h.action==="order.confirmation_withdrawn"?"Odvolání potvrzení":h.action==="order.delivery_changed"?"Změna údajů dodání":"Změna"}</summary><p>{h.reason}</p><pre style={{whiteSpace:"pre-wrap"}}>{JSON.stringify({před:h.before,po:h.after},null,2)}</pre></details>)}
       </>:<p>Vyberte objednávku.</p>}
     </article></div>
   </section>;

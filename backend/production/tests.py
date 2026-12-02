@@ -1326,3 +1326,22 @@ class ProductionTests(TestCase):
         self.assertEqual(self.client.get(self.other_base+"shared-costs/").json()["entries"],[])
         set_module(self.owner,self.org,"inventory",False,"Synthetic disable")
         self.assertEqual(self.client.get(url).status_code,403)
+
+
+    def test_delivery_correction_does_not_change_reserved_or_produced_order(self):
+        from orders.models import Order
+        from .models import ProductionJob,MaterialReservation
+        job,batch_url,payload,cement,sand=self.prepare_batch()
+        order=Order.objects.get(pk=job["order_id"])
+        url=f"/api/v1/organizations/{self.org.pk}/orders/{order.pk}/delivery/"
+        data={"version":order.version,"address_mode":"manual","contact_mode":"keep","address":"Synthetic corrected address",
+            "reason":"Synthetic correction","confirm_delivery_change":True}
+        before=(Movement.objects.count(),ProductionJob.objects.count(),MaterialReservation.objects.count())
+        self.assertFalse(self.client.get(url).json()["eligible"])
+        self.assertEqual(self.client.post(url,data,content_type="application/json").status_code,400)
+        self.assertEqual((Movement.objects.count(),ProductionJob.objects.count(),MaterialReservation.objects.count()),before)
+        self.assertEqual(self.record_batch(batch_url,payload).status_code,201)
+        self.assertFalse(self.client.get(url).json()["eligible"])
+        self.assertEqual(self.client.post(url,data,content_type="application/json").status_code,400)
+        order.refresh_from_db()
+        self.assertEqual(order.delivery["address"],"Synthetic address")

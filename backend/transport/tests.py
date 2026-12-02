@@ -461,3 +461,26 @@ class TransportTests(TestCase):
         self.assertNotIn(third["id"],[x["id"] for x in result])
         set_module(self.owner,self.org,"transport",False,"Synthetic disable")
         self.assertEqual(self.client.get(self.base+"return-review/").status_code,403)
+
+
+    def test_delivery_correction_requires_transport_release_and_no_confirmation(self):
+        self.client.force_login(self.owner)
+        trip=self.book()
+        order=self.orders[0]
+        url=self.order_base+str(order.pk)+"/delivery/"
+        data={"version":order.version,"address_mode":"manual","contact_mode":"keep","address":"Corrected synthetic address",
+            "reason":"Synthetic delivery correction","confirm_delivery_change":True}
+        self.assertFalse(self.client.get(url).json()["eligible"])
+        self.assertEqual(self.post(url,data).status_code,400)
+        self.assertEqual(self.post(self.base+"trips/"+trip["id"]+"/cancel/",{"version":trip["version"],"reason":"Release"}).status_code,200)
+        self.assertTrue(self.client.get(url).json()["eligible"])
+        self.assertEqual(self.post(url,data).status_code,200)
+        order.refresh_from_db()
+        self.book(self.payload())
+        self.book(self.payload(start="2027-01-05T10:00",end="2027-01-05T12:00"))
+        response=self.post(self.order_base+str(order.pk)+"/confirmation/",{"version":order.version,"confirmed":True,"reason":"Synthetic approval"})
+        self.assertEqual(response.status_code,200,response.content)
+        order.refresh_from_db()
+        self.assertFalse(self.client.get(url).json()["eligible"])
+        self.assertEqual(self.post(url,{**data,"version":order.version,"address":"Another synthetic address"}).status_code,400)
+        self.assertEqual(AuditEvent.objects.filter(action="order.delivery_changed").count(),1)

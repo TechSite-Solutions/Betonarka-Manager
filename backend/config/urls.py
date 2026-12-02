@@ -56,6 +56,7 @@ urlpatterns = [
     path("api/v1/organizations/<uuid:organization_id>/dispatch/<uuid:plant_id>/planner-items/<uuid:item_id>/", planner_views.item),
     path("api/v1/organizations/<uuid:organization_id>/orders/", order_views.orders),
     path("api/v1/organizations/<uuid:organization_id>/orders/<uuid:order_id>/confirmation/", transport_views.confirmation),
+    path("api/v1/organizations/<uuid:organization_id>/orders/<uuid:order_id>/delivery/", order_views.delivery),
     path("api/v1/organizations/<uuid:organization_id>/orders/<uuid:order_id>/", order_views.order),
     path("api/v1/organizations/<uuid:organization_id>/transport/<uuid:plant_id>/route-preview/", routing.route_preview),
     path("api/v1/organizations/<uuid:organization_id>/transport/<uuid:plant_id>/resources/", transport_views.resources),

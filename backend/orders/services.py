@@ -58,7 +58,7 @@ def summary(order):
 
 def detail(order):
     history=AuditEvent.objects.filter(organization=order.organization,object_type="order",
-        object_id=str(order.pk),action__in=["order.created","order.changed","order.confirmed","order.confirmation_withdrawn"]).select_related("actor")[:100]
+        object_id=str(order.pk),action__in=["order.created","order.changed","order.delivery_changed","order.confirmed","order.confirmation_withdrawn"]).select_related("actor")[:100]
     from transport.progress import progress
     return {**summary(order),"delivery":order.delivery,"calculation":order.calculation.snapshot,"fulfillment":progress(order),
         "history":[{"action":a.action,"actor":a.actor.username,"before":a.before,"after":a.after,
