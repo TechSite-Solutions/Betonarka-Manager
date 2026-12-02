@@ -2,7 +2,7 @@ import {useEffect,useState,type FormEvent} from "react";
 import "./dispatch.css";
 type Request=<T>(url:string,data?:object)=>Promise<T>;
 type Plant={id:string;name:string;timezone?:string};
-type Entry={id:string;version:number;status:string;scheduled_local:string;customer_name:string;customer_code:string;items:{name:string;quantity:string;unit:string;category?:string|null}[];concrete_m3:string;unclassified:boolean;fulfillment:{status:string;delivered_m3:string;ordered_m3:string|null;underallocated:boolean}};
+type Entry={id:string;version:number;status:string;scheduled_local:string;customer_name:string;customer_code:string;items:{name:string;quantity:string;unit:string;category?:string|null}[];concrete_m3:string;unclassified:boolean;confirmed_at:string|null;fulfillment:{status:string;delivered_m3:string;ordered_m3:string|null;underallocated:boolean}};
 type Day={date:string;orders:Entry[];planned_m3:string;draft_m3:string;unclassified:number};
 type Week={plant_id:string;plant_name:string;timezone:string;week:string;days:Day[];count:number};
 const dayNames=["Pondělí","Úterý","Středa","Čtvrtek","Pátek","Sobota","Neděle"];
@@ -37,7 +37,7 @@ export function WeekBoard({organization,plants,permissions,canCreate,request,rev
       .catch(e=>{if(!cancelled)setError(e instanceof Error?e.message:"Týden nelze načíst.");});
     return()=>{cancelled=true;};
   },[base,plantId,week,revision,reload]);
-  function editable(o:Entry){return write&&o.status!=="cancelled"&&(o.status!=="planned"||plan);}
+  function editable(o:Entry){return write&&!o.confirmed_at&&o.status!=="cancelled"&&(o.status!=="planned"||plan);}
   function shown(o:Entry){return status==="all"||(status==="active"?o.status!=="cancelled":o.status===status);}
   async function saveMove(e:FormEvent){
     e.preventDefault();if(!move)return;setBusy(true);setError("");
