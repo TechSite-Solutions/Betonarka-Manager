@@ -107,3 +107,15 @@ def batches(request,organization_id,plant_id,job_id):
         return JsonResponse({"batches":[batch_svc.serialize(b) for b in records[:25]],"has_next":len(records)>25})
     except (PermissionDenied,ValidationError,IntegrityError,ProductionJob.DoesNotExist) as exc:
         return failure(exc)
+
+@never_cache
+@require_GET
+def actual_costs(request,organization_id,plant_id,order_id):
+    from .actual_costs import order_report
+    org,error=scoped(request,organization_id)
+    if error is not None:
+        return error
+    try:
+        return JsonResponse(order_report(request.user,org,plant_id,order_id))
+    except (PermissionDenied,ValidationError,Order.DoesNotExist) as exc:
+        return failure(exc)
