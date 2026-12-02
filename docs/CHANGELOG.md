@@ -9,3 +9,5 @@
 2026-12-02 — Phase 4H–4J: valuation, actual material cost report, conservative batch void; not confirmed by current CI.
 2026-12-02 — Phase 4G: last observed green run 46916663844.
 Earlier Phase 0–4G: see [ERP-DEVELOPMENT.md](ERP-DEVELOPMENT.md) and Git history. Do not invent version releases; no production release.
+
+2026-12-02 — V-4K validation recovery: reviewed raw CI logs, confirmed 109 older backend tests OK, ran 20 isolated parser scenarios, opened issue #3 and hardened Windows validation provenance (clean checkout/SHA). No gate promotion or new business feature.

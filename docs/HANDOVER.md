@@ -22,3 +22,5 @@ Task ID; objective; files/commit; implemented versus verified; test commands and
 
 ## Copyable instruction for any agent
 Read AGENTS.md and docs/HANDOVER.md, follow their links, inspect current feature/erp-foundation HEAD and CI, then continue first unfinished roadmap task. Preserve the existing public demo and main. Use synthetic data only. Do not merge/deploy. Update the checkpoint and test evidence before finishing. If blocked, report exact evidence and do not invent results.
+
+Current V-4K blocker: [issue #3](https://github.com/TechSite-Solutions/Betonarka-Manager/issues/3). Run the isolated Windows validation from a clean clone/worktree; script now prints tested SHA. The cancelled 4K.2 backend job log shows 109 tests OK, but latest full validation remains pending. See TESTING.md for evidence and acceptance.
