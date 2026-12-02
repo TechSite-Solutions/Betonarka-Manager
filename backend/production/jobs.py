@@ -2,7 +2,7 @@
 from decimal import Decimal, ROUND_CEILING
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import F
 from core.models import Organization
 from core.services import require_plant_access,_audit
 from catalog.calculation import uuid_value
@@ -35,7 +35,7 @@ def job_rows(plant):
 def serialize(j):
     return {"id":str(j.pk),"order_id":str(j.order_id),"product_id":str(j.recipe.product_id),
         "product_name":j.recipe.product.name,"sku":j.recipe.product.sku,
-        "recipe_version":j.recipe.version,"quantity_m3":fmt(j.quantity_m3),
+        "recipe_version":j.recipe.version,"quantity_m3":fmt(j.quantity_m3),"produced_m3":fmt(j.produced_m3),"remaining_m3":fmt(j.quantity_m3-j.produced_m3),
         "cancelled":j.cancelled,"version":j.version,"reason":j.reason,
         "author":j.author.username,"created_at":j.created_at.isoformat(),
         "materials":[{"product_id":str(r.product_id),"name":r.product.name,"sku":r.product.sku,
@@ -44,11 +44,15 @@ def serialize(j):
 def availability(plant,product_ids=None):
     """Pool within a plant, without assigning a specific silo or predicting receipts."""
     stocks=stock_rows(plant)
-    reservations=MaterialReservation.objects.filter(job__order__plant=plant,job__cancelled=False)
+    reservations=MaterialReservation.objects.filter(job__order__plant=plant,job__cancelled=False,job__produced_m3__lt=F("job__quantity_m3")).select_related("job")
     if product_ids is not None:
         stocks=stocks.filter(product_id__in=product_ids)
         reservations=reservations.filter(product_id__in=product_ids)
-    totals={r["product_id"]:r["total"] for r in reservations.values("product_id").annotate(total=Sum("quantity"))}
+    totals={}
+    for r in reservations:
+        remaining=r.job.quantity_m3-r.job.produced_m3
+        amount=(r.quantity*remaining/r.job.quantity_m3).quantize(Decimal(".001"),rounding=ROUND_CEILING)
+        totals[r.product_id]=totals.get(r.product_id,ZERO)+amount
     ids=set(totals)
     locations=list(stocks)
     ids.update(s.product_id for s in locations)
@@ -157,8 +161,8 @@ def cancel(actor,org,plant_id,job_id,data):
     j=job_rows(plant).filter(pk=job_id).first()
     if j is None:
         raise ProductionJob.DoesNotExist()
-    if type(data.get("version")) is not int or data["version"]!=j.version or j.cancelled:
-        raise ValidationError("Výrobní úkol byl změněn nebo zrušen.")
+    if type(data.get("version")) is not int or data["version"]!=j.version or j.cancelled or j.produced_m3>0:
+        raise ValidationError("Výrobní úkol byl změněn, zrušen nebo již obsahuje výrobu.")
     reason=text_field(data,"reason",500,True)
     j.cancelled=True
     j.version+=1
