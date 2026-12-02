@@ -72,7 +72,9 @@ def revise(actor,org,plant_id,data):
     _audit(org,actor,"production.recipe_revised",r,after={"plant_id":str(plant.pk),"product_id":str(p.pk),"version":r.version,"active":active})
     return r
 
+@transaction.atomic
 def demand(actor,org,plant_id,day,days):
+    org=Organization.objects.select_for_update().get(pk=org.pk)
     authorize(actor,org,"production.plan")
     stock_access(actor,org)
     plant=require_plant_access(actor,org,plant_id)
