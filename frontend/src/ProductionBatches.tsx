@@ -25,7 +25,7 @@ export function ProductionBatches({base,jobId,canRecord,request,onChanged}:{base
   function begin(){
     if(!opts)return;
     const inputs:Record<string,Input>={};
-    for(const i of opts.ingredients)inputs[i.product_id]={storage_id:"",quantity:""};
+    for(const i of opts.ingredients){const candidates=opts.storages.filter(s=>s.product_id===i.product_id&&s.balance!==null);inputs[i.product_id]={storage_id:candidates.length===1?candidates[0].id:"",quantity:""};}
     setDraft({reference:"",quantity_m3:"",reason:"",request_id:crypto.randomUUID(),inputs});
     setError("");
   }
@@ -51,7 +51,7 @@ export function ProductionBatches({base,jobId,canRecord,request,onChanged}:{base
       <label>Jedinečné číslo dávky<input required maxLength={80} value={draft.reference} disabled={busy} onChange={e=>setDraft({...draft,reference:e.target.value,request_id:crypto.randomUUID()})}/></label>
       <label>Skutečně vyrobeno (m³)<input type="number" min=".001" step=".001" max={opts.remaining_m3} required value={draft.quantity_m3} disabled={busy} onChange={e=>setDraft({...draft,quantity_m3:e.target.value,request_id:crypto.randomUUID()})}/></label>
       {opts.ingredients.map(i=><div key={i.product_id} className="crm-line"><strong>{i.name}</strong><small>Plánovací norma: {fmt(i.per_m3,i.unit)} / m³</small>
-        <label>Skladovací místo<select required disabled={busy} value={draft.inputs[i.product_id].storage_id} onChange={e=>changeInput(i.product_id,{storage_id:e.target.value})}><option value="">Vyberte skutečný zdroj</option>{opts.storages.filter(s=>s.product_id===i.product_id&&s.balance!==null).map(s=><option key={s.id} value={s.id}>{s.code} · {s.name} · {fmt(s.balance,i.unit)}</option>)}</select></label>
+        {opts.storages.filter(s=>s.product_id===i.product_id).length===1&&draft.inputs[i.product_id].storage_id?<small>Zdroj: sklad betonárny · {opts.storages.find(s=>s.id===draft.inputs[i.product_id].storage_id)?.code}</small>:<label>Zdroj materiálu<select required disabled={busy} value={draft.inputs[i.product_id].storage_id} onChange={e=>changeInput(i.product_id,{storage_id:e.target.value})}><option value="">Vyberte skutečný zdroj</option>{opts.storages.filter(s=>s.product_id===i.product_id&&s.balance!==null).map(s=><option key={s.id} value={s.id}>{s.code} · {s.name} · {fmt(s.balance,i.unit)}</option>)}</select></label>}
         <label>Skutečně spotřebováno ({i.unit})<input type="number" required min=".001" step=".001" disabled={busy} value={draft.inputs[i.product_id].quantity} onChange={e=>changeInput(i.product_id,{quantity:e.target.value})}/></label></div>)}
       <label>Doklad / poznámka<input required maxLength={500} disabled={busy} value={draft.reason} onChange={e=>setDraft({...draft,reason:e.target.value,request_id:crypto.randomUUID()})}/></label>
       <p>Zadejte pouze změřené skutečné hodnoty. Uložení provede výdej ze skladů. Dávku nezapisujte znovu ručním výdejem. Záznam nelze samostatně stornovat; opravy budou řešeny zvlášť.</p>
