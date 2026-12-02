@@ -41,7 +41,7 @@ def serialize(event,quantity):
             "valued_at":event.created_at.isoformat() if event else None,
             "complete":value is not None}
 
-def record_movement(m,plant,prior_location_balance,purchase_net=None):
+def record_movement(m,plant,prior_location_balance,purchase_net=None,*,batch_void=None):
     """Internal service only. purchase_net must come from the priced receipt service."""
     pid=m.storage.product_id
     previous=latest(plant,pid)
@@ -65,6 +65,11 @@ def record_movement(m,plant,prior_location_balance,purchase_net=None):
             elif m.kind=="count" and known_before is not None and before is not None and m.delta<=ZERO:
                 value=money(known_before*after/before) if before>ZERO else ZERO
                 method="count_decrease" if m.delta<ZERO else "count_unchanged"
+            elif m.kind=="reversal" and batch_void is not None:
+                original=getattr(m.reverses,"valuation",None)
+                if original is not None and original.issue_cost is not None and known_before is not None:
+                    value=known_before+original.issue_cost
+                    method="batch_void_restore"
             # Unpriced positive entries and independent reversals invalidate the value.
             if after==ZERO:
                 value=ZERO
