@@ -16,7 +16,7 @@ První spuštění vyžaduje internet pro stažení obrazů a balíčků. Backen
 
 Testy:
 ```sh
-docker compose --env-file .env.erp -f docker-compose.erp.yml exec backend python manage.py test config core crm -v 2
+docker compose --env-file .env.erp -f docker-compose.erp.yml exec backend python manage.py test config core crm catalog -v 2
 docker compose --env-file .env.erp -f docker-compose.erp.yml exec frontend npm run build
 docker compose --env-file .env.erp -f docker-compose.erp.yml down
 ```
@@ -90,3 +90,12 @@ This is an emergency development procedure, not a self-service reset. It does no
 - Access requires crm.view plus crm.terms.view; changes also require crm.terms.write. Ordinary CRM editors and general audit readers cannot retrieve the commercial values or reasons without the appropriate permissions. Keep permission assignments restricted to authorized staff. Commercial terms are organization-wide at present.
 - Every change creates an immutable revision with author, timestamp, required reason and monotonically increasing version; stale edits are rejected, and PostgreSQL blocks ordinary UPDATE/DELETE. The current record is the latest revision. No revision exists until explicitly saved. Archived customers permit history reads but no changes. Disable CRM to block its API without deleting data.
 - Remaining: product-specific and category pricing rules, individual unit prices, order-level agreed totals, effective dates, approval limits, contact/site editing and archive, verified portal registration, ARES, automatic loyalty metrics and financial credit control. The catalog must provide stable product IDs before product-specific prices are added. No real data or deployment.
+
+## Phase 2C — Produkty a ceníky
+- Enable Produkty (catalog) and Ceníky (pricing) in Správa systému. Pricing requires catalog; individual customer prices also require enabled CRM. The catalog starts empty: no actual DEFBETON products or prices are seeded.
+- Each product has an immutable API SKU and unit, category, name, active status and version. Supported categories cover concrete, screed, materials, finished concrete products, transport, pumping, services and other; units include m³, t, kg, ks, hod, km, trip and PRMS. Archive instead of deletion. Unit or SKU changes require a new product.
+- Permissions: catalog.view to read, catalog.write to change; pricing.view to read unit prices, pricing.write to revise. Individual customer prices also require crm.view and crm.terms.view; changes additionally require crm.terms.write. Organization-wide authorization only; plant-scoped business permissions still pending.
+- Prices are exact decimal net CZK per stable unit, not VAT-inclusive invoices. Base prices and product/customer-specific agreed unit prices have independent immutable revision streams, actor, time, reason and version. NULL is explicit withdrawal, not zero. A current customer-specific price replaces the base price; withdrawing it falls back to the current base, and absent/withdrawn base is unpriced. Archived products or customers have no usable price. Changes take effect immediately; scheduled effective dates, category discounts and overrides of order totals are not implemented. General audit contains revision references rather than confidential price amounts.
+- In the Czech catalog, select a product, edit its base price, or search for a customer to maintain the individual price. Search and histories are paginated or bounded. Enable and authorize the relevant modules first.
+- Future order pricing must resolve price and customer terms on the server in a transaction, retain the exact revision IDs and monetary snapshots, and explicitly define when discounts apply. Do not silently stack customer-wide discounts on negotiated unit prices. VAT, rounding across invoice lines, order-total overrides, stock, recipes and public shop publication remain separate future work.
+- PostgreSQL row triggers reject UPDATE/DELETE of price history; privileged database administration is not protected by these triggers. Tests cover tenant isolation, price precedence and withdrawal, validation, version conflicts, module gates, CSRF and audit isolation. No real data or deployment.
