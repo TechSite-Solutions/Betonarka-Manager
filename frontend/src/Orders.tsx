@@ -1,7 +1,8 @@
-import {useEffect,useState,type FormEvent} from "react";
+import {useEffect,useState,useRef,type FormEvent} from "react";
 import "./customers.css";
+import {WeekBoard} from "./WeekBoard";
 type Request=<T>(url:string,data?:object)=>Promise<T>;
-type Plant={id:string;name:string};
+type Plant={id:string;name:string;timezone?:string};
 type Calc={id:string;customer_name:string;total:string;created_at:string};
 type CalcDetail={id:string;snapshot:{customer_id:string;customer_name:string;customer_code:string;total:string}};
 type Customer={sites:{id:string;name:string;address:string}[];contacts:{id:string;name:string;phone:string}[];name:string;phone:string};
@@ -11,7 +12,7 @@ type Page={orders:Order[];page:number;has_next:boolean};
 const statuses:Record<string,string>={draft:"Rozpracováno",planned:"Interně naplánováno",cancelled:"Zrušeno"};
 const money=(s:string)=>s.replace(".",",")+" Kč";
 
-export function Orders({organization,plants,permissions,canCreate,request}:{organization:string;plants:Plant[];permissions:string[];canCreate:boolean;request:Request}){
+export function Orders({organization,plants,permissions,canCreate,dispatchEnabled,request}:{organization:string;plants:Plant[];permissions:string[];canCreate:boolean;dispatchEnabled:boolean;request:Request}){
   const base="/api/v1/organizations/"+organization+"/";
   const endpoint=base+"orders/";
   const write=permissions.includes("orders.write");
@@ -37,6 +38,9 @@ export function Orders({organization,plants,permissions,canCreate,request}:{orga
   const [address,setAddress]=useState("");
   const [edit,setEdit]=useState<{version:number;scheduled_local:string;status:string}|null>(null);
   const [reason,setReason]=useState("");
+  const cardRef=useRef<HTMLElement|null>(null);
+  function openFromBoard(id:string){setSelected(id);setCreating(false);setEdit(null);setError("");cardRef.current?.scrollIntoView({block:"start"});}
+  function createFromBoard(id:string,local:string){begin();setPlant(id);setWhen(local);cardRef.current?.scrollIntoView({block:"start"}); }
 
   useEffect(()=>{
     let cancelled=false;setRows(null);
@@ -76,6 +80,7 @@ export function Orders({organization,plants,permissions,canCreate,request}:{orga
   }
   function begin(){setCreating(true);setSelected("");setEdit(null);setCalc(null);setCustomer(null);setPlant(plants[0]?.id??"");setWhen("");setSite("");setContact("");setAddress("");setError("");}
   return <section className="crm">
+    {dispatchEnabled&&<WeekBoard organization={organization} plants={plants} permissions={permissions} canCreate={canCreate} request={request} revision={revision} onOpen={openFromBoard} onCreate={createFromBoard} onChanged={()=>{setEdit(null);setRevision(n=>n+1);}}/>}
     <header className="crm-header"><div><h2>Objednávky</h2><p>Interní evidence a plánování dodávek</p></div>{write&&canCreate&&<button disabled={busy||!plants.length} onClick={begin}>+ Nová objednávka</button>}</header>
     <p>Interní plán nepotvrzuje termín zákazníkovi ani nerezervuje výrobní či dopravní kapacitu.</p>
     {error&&<p role="alert" className="crm-error">{error}</p>}
@@ -84,7 +89,7 @@ export function Orders({organization,plants,permissions,canCreate,request}:{orga
       <label>Stav<select value={statusFilter} onChange={e=>{setStatusFilter(e.target.value);setPage(1);}}><option value="">Všechny stavy</option>{Object.entries(statuses).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
       {rows===null?<p>Načítání…</p>:!rows.orders.length?<p>Žádné objednávky.</p>:rows.orders.map(o=><button type="button" className={"crm-person"+(selected===o.id?" selected":"")} key={o.id} disabled={busy} onClick={()=>{setSelected(o.id);setCreating(false);setEdit(null);setError("");}}><span><strong>{o.customer_name}</strong><small>{o.scheduled_local.replace("T"," ")} · {o.plant_name}</small><small>{statuses[o.status]} · {money(o.total)}</small></span></button>)}
       <div className="crm-pages"><button disabled={page<=1||busy} onClick={()=>setPage(n=>n-1)}>Předchozí</button><span>{page}</span><button disabled={!rows?.has_next||busy} onClick={()=>setPage(n=>n+1)}>Další</button></div>
-    </aside><article className="crm-card">
+    </aside><article className="crm-card" ref={cardRef}>
       {creating&&canCreate&&write?<form onSubmit={create} className="crm-form">
         <h3>Nová objednávka z kalkulace</h3>
         <p>Vyberte uloženou kalkulaci. Cena zůstane podle její uložené verze.</p>
