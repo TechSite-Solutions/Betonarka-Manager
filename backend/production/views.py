@@ -73,3 +73,16 @@ def demand(request,organization_id,plant_id):
         return JsonResponse(svc.demand(request.user,org,plant_id,request.GET.get("from"),days))
     except (PermissionDenied,ValidationError) as exc:
         return fail(exc)
+
+@never_cache
+@csrf_protect
+@require_http_methods(["POST"])
+def cost_estimate(request,organization_id,plant_id,product_id):
+    from .costs import estimate
+    org,error=scoped(request,organization_id)
+    if error is not None:
+        return error
+    try:
+        return JsonResponse(estimate(request.user,org,plant_id,product_id,body(request)))
+    except (PermissionDenied,ValidationError) as exc:
+        return fail(exc)
