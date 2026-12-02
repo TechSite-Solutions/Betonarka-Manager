@@ -358,3 +358,68 @@ class OrderTests(TestCase):
         self.assertEqual(AuditEvent.objects.filter(action="order.delivery_changed").count(),0)
         set_module(self.owner,self.org,"orders",False,"Synthetic disable")
         self.assertEqual(self.client.get(url).status_code,403)
+
+
+    def test_calendar_day_month_boundaries_and_legacy_week_compatibility(self):
+        set_module(self.owner,self.org,"dispatch",True,"Enable dispatch")
+        self.client.force_login(self.owner)
+        created=[]
+        for when in ("2027-02-28T23:59","2027-03-01T00:00","2027-03-28T00:00","2027-03-28T23:59","2027-03-31T23:59","2027-04-01T00:00"):
+            response=self.post({**self.payload(),"scheduled_local":when})
+            self.assertEqual(response.status_code,201,response.content)
+            created.append(response.json())
+        self.assertEqual(self.post({"version":1,"status":"planned","reason":"Plan"},self.url+created[2]["id"]+"/").status_code,200)
+        self.assertEqual(self.post({"version":1,"status":"cancelled","reason":"Cancel"},self.url+created[3]["id"]+"/").status_code,200)
+        self.assertEqual(self.post({**self.payload(self.b),"scheduled_local":"2027-03-28T12:00"}).status_code,201)
+        url=f"/api/v1/organizations/{self.org.pk}/dispatch/calendar/"
+        def read(view,day):
+            response=self.client.get(url,{"view":view,"date":day,"plant":str(self.a.pk)})
+            self.assertEqual(response.status_code,200,response.content)
+            return response.json()
+        counts=lambda:(Order.objects.count(),AuditEvent.objects.count())
+        before=counts()
+        month=read("month","2027-03-01")
+        self.assertEqual(month["until_exclusive"],"2027-04-01")
+        self.assertEqual(len(month["days"]),31)
+        self.assertEqual(month["count"],4)
+        self.assertNotIn("orders",month["days"][27])
+        self.assertEqual(month["days"][27]["order_counts"],{"draft":0,"planned":1,"cancelled":1})
+        self.assertEqual(month["days"][27]["planned_m3"],"2.500")
+        self.assertEqual(month["days"][27]["draft_m3"],"0.000")
+        day=read("day","2027-03-28")
+        self.assertEqual(day["until_exclusive"],"2027-03-29")
+        self.assertEqual(len(day["days"]),1)
+        self.assertEqual([o["id"] for o in day["days"][0]["orders"]],[created[2]["id"],created[3]["id"]])
+        self.assertEqual(day["days"][0]["order_counts"],month["days"][27]["order_counts"])
+        self.assertEqual(len(read("month","2028-02-01")["days"]),29)
+        week=read("week","2027-03-22")
+        old=self.week(week="2027-03-22").json()
+        self.assertEqual(week["count"],old["count"])
+        self.assertEqual([{k:v for k,v in d.items() if k!="order_counts"} for d in week["days"]],old["days"])
+        self.assertEqual(counts(),before)
+
+    def test_calendar_period_validation_permissions_and_month_privacy(self):
+        set_module(self.owner,self.org,"dispatch",True,"Enable dispatch")
+        order=self.create()
+        self.create(self.b)
+        url=f"/api/v1/organizations/{self.org.pk}/dispatch/calendar/"
+        params={"plant":str(self.a.pk),"view":"month","date":"2027-01-01"}
+        self.client.force_login(self.reader)
+        before=AuditEvent.objects.count()
+        response=self.client.get(url,params)
+        self.assertEqual(response.status_code,200,response.content)
+        data=response.json()
+        self.assertEqual(data["count"],1)
+        self.assertNotIn(order["id"],response.content.decode())
+        self.assertNotIn(order["customer_name"],response.content.decode())
+        for delta in ({"view":"invalid"},{"date":"2027-01-02"},{"date":"2027-02-30"},{"date":"2200-01-01"},{"view":"week","date":"2027-01-05"}):
+            self.assertEqual(self.client.get(url,{**params,**delta}).status_code,400,delta)
+        self.assertEqual(self.client.get(url,{**params,"plant":str(self.b.pk)}).status_code,403)
+        self.assertEqual(self.client.get(url,{**params,"plant":str(self.c.pk)}).status_code,403)
+        self.assertEqual(self.post(params,url).status_code,405)
+        self.client.force_login(self.other_owner)
+        self.assertEqual(self.client.get(url,params).status_code,404)
+        self.assertEqual(AuditEvent.objects.count(),before)
+        set_module(self.owner,self.org,"dispatch",False,"Disable dispatch")
+        self.client.force_login(self.reader)
+        self.assertEqual(self.client.get(url,params).status_code,403)

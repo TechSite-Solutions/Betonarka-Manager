@@ -53,3 +53,5 @@ Next: verify corrected I-03B-read full backend 133 tests, migration checks, fron
 2026-12-02 — I-03C.2 full CI 137/137 twice; began independent O-01 planner parity with versioned weekly notes/tasks, three priorities, scoped permissions and history; migration and two tests pending exact new-code CI.
 
 2026-12-02 — O-01A full CI 139/139 twice; O-01B-delivery adds order-local address/contact correction, dedicated grant, CRM source fingerprint, guarded audit and four regression methods. Exact new-code CI pending.
+
+2026-12-02 — O-01B full CI 143/143 in both environments; O-01C.1 adds day/week/month calendar navigation, daily detail and compact monthly summary, legacy compatibility and two regression methods. Exact new-code CI pending.

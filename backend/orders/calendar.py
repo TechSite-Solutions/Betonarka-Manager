@@ -1,4 +1,4 @@
-"""Read-only weekly dispatch projection from scoped orders. No capacity reservation."""
+"""Read-only daily, weekly and monthly dispatch projections. No capacity reservation."""
 import re
 from datetime import date, timedelta
 from decimal import Decimal
@@ -17,36 +17,51 @@ from .models import Order
 from .services import rows, schedule
 
 MAX_ORDERS = 1000
+MAX_MONTH_ORDERS = 10000
 
 def volume(value):
     return format(value, ".3f")
 
-def weekly(actor,org,plant_id,week):
+def projection(actor,org,plant_id,anchor,view):
     # rows() enforces orders.view, organization membership and order module.
     queryset=rows(actor,org)
     if not ModuleState.objects.filter(organization=org,key="dispatch",enabled=True).exists():
         raise PermissionDenied("Modul Dispečink není zapnutý.")
     plant=require_plant_access(actor,org,uuid_value(plant_id))
     try:
-        if not isinstance(week,str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}",week):
+        if view not in ("day","week","month") or not isinstance(anchor,str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}",anchor):
             raise ValueError()
-        start=date.fromisoformat(week)
-        if start.weekday()!=0 or not 1900<=start.year<=2199:
+        start=date.fromisoformat(anchor)
+        if not 1900<=start.year<=2199:
             raise ValueError()
-        end=start+timedelta(days=7)
+        if view=="week":
+            if start.weekday()!=0:
+                raise ValueError()
+            end=start+timedelta(days=7)
+        elif view=="month":
+            if start.day!=1:
+                raise ValueError()
+            end=date(start.year+(start.month==12),start.month%12+1,1)
+        else:
+            end=start+timedelta(days=1)
     except (ValueError,OverflowError) as exc:
-        raise ValidationError("Vyberte pondělí platného týdne.") from exc
+        raise ValidationError("Neplatné období plánu. Týden začíná v pondělí, měsíc prvním dnem.") from exc
     lower=schedule(start.isoformat()+"T00:00",plant)
     upper=schedule(end.isoformat()+"T00:00",plant)
-    records=list(queryset.filter(plant=plant,scheduled_at__gte=lower,scheduled_at__lt=upper).prefetch_related(Prefetch("trips",queryset=Trip.objects.filter(cancelled=False),to_attr="fulfillment_trips"))[:MAX_ORDERS+1])
-    if len(records)>MAX_ORDERS:
-        raise ValidationError("Týden obsahuje více než 1000 objednávek. Použijte seznam objednávek.")
+    selected=queryset.filter(plant=plant,scheduled_at__gte=lower,scheduled_at__lt=upper).order_by("scheduled_at","id")
+    detailed=view!="month"
+    limit=MAX_ORDERS if detailed else MAX_MONTH_ORDERS
+    if detailed:
+        selected=selected.prefetch_related(Prefetch("trips",queryset=Trip.objects.filter(cancelled=False),to_attr="fulfillment_trips"))
+    records=list(selected[:limit+1])
+    if len(records)>limit:
+        raise ValidationError("Období obsahuje příliš mnoho objednávek. Zvolte kratší období nebo seznam objednávek.")
     from zoneinfo import ZoneInfo
     zone=ZoneInfo(plant.timezone)
     days={}
-    for i in range(7):
+    for i in range((end-start).days):
         key=(start+timedelta(days=i)).isoformat()
-        days[key]={"date":key,"orders":[],"planned":Decimal("0"),"draft":Decimal("0"),"unclassified":0}
+        days[key]={"date":key,"orders":[],"planned":Decimal("0"),"draft":Decimal("0"),"unclassified":0,"order_counts":{"draft":0,"planned":0,"cancelled":0}}
     for o in records:
         local=o.scheduled_at.astimezone(zone)
         day=days[local.date().isoformat()]
@@ -65,15 +80,28 @@ def weekly(actor,org,plant_id,week):
         if o.status in (Order.Status.PLANNED,Order.Status.DRAFT):
             day[o.status]+=concrete
             day["unclassified"]+=int(unknown)
-        day["orders"].append({"id":str(o.pk),"version":o.version,"status":o.status,
-            "scheduled_local":local.strftime("%Y-%m-%dT%H:%M"),"customer_name":snap["customer_name"],
-            "customer_code":snap["customer_code"],"items":items,"concrete_m3":volume(concrete),
-            "unclassified":unknown,"confirmed_at":o.confirmed_at.isoformat() if o.confirmed_at else None,"fulfillment":progress(o,o.fulfillment_trips)})
+        day["order_counts"][o.status]+=1
+        if detailed:
+            day["orders"].append({"id":str(o.pk),"version":o.version,"status":o.status,
+                "scheduled_local":local.strftime("%Y-%m-%dT%H:%M"),"customer_name":snap["customer_name"],
+                "customer_code":snap["customer_code"],"items":items,"concrete_m3":volume(concrete),
+                "unclassified":unknown,"confirmed_at":o.confirmed_at.isoformat() if o.confirmed_at else None,"fulfillment":progress(o,o.fulfillment_trips)})
     for day in days.values():
         day["planned_m3"]=volume(day.pop("planned"))
         day["draft_m3"]=volume(day.pop("draft"))
+        if not detailed:
+            del day["orders"]
     return {"plant_id":str(plant.pk),"plant_name":plant.name,"timezone":plant.timezone,
-        "week":start.isoformat(),"days":list(days.values()),"count":len(records)}
+        "view":view,"start":start.isoformat(),"until_exclusive":end.isoformat(),
+        "days":list(days.values()),"count":len(records)}
+
+def weekly(actor,org,plant_id,week):
+    result=projection(actor,org,plant_id,week,"week")
+    result["week"]=result.pop("start")
+    del result["view"],result["until_exclusive"]
+    for day in result["days"]:
+        del day["order_counts"]
+    return result
 
 @never_cache
 @require_GET
@@ -83,5 +111,17 @@ def calendar(request,organization_id):
         return error
     try:
         return JsonResponse(weekly(request.user,org,request.GET.get("plant"),request.GET.get("week")))
+    except (PermissionDenied,ValidationError) as exc:
+        return fail(exc)
+
+@never_cache
+@require_GET
+def period_calendar(request,organization_id):
+    org,error=scoped(request,organization_id)
+    if error is not None:
+        return error
+    try:
+        return JsonResponse(projection(request.user,org,request.GET.get("plant"),
+            request.GET.get("date"),request.GET.get("view")))
     except (PermissionDenied,ValidationError) as exc:
         return fail(exc)

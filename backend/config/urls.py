@@ -52,6 +52,7 @@ urlpatterns = [
     path("api/v1/organizations/<uuid:organization_id>/calculations/", calculation.calculations),
     path("api/v1/organizations/<uuid:organization_id>/calculations/<uuid:calculation_id>/", calculation.calculation_detail),
     path("api/v1/organizations/<uuid:organization_id>/dispatch/week/", dispatch_calendar.calendar),
+    path("api/v1/organizations/<uuid:organization_id>/dispatch/calendar/", dispatch_calendar.period_calendar),
     path("api/v1/organizations/<uuid:organization_id>/dispatch/<uuid:plant_id>/planner-items/", planner_views.items),
     path("api/v1/organizations/<uuid:organization_id>/dispatch/<uuid:plant_id>/planner-items/<uuid:item_id>/", planner_views.item),
     path("api/v1/organizations/<uuid:organization_id>/orders/", order_views.orders),
