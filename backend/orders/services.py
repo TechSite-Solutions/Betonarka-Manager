@@ -57,10 +57,11 @@ def summary(order):
         "customer_code":snap["customer_code"],"total":snap["total"],"created_by":order.created_by.username}
 
 def detail(order):
+    from .legacy_sources import origin_json
     history=AuditEvent.objects.filter(organization=order.organization,object_type="order",
         object_id=str(order.pk),action__in=["order.created","order.changed","order.delivery_changed","order.legacy_draft_created","order.confirmed","order.confirmation_withdrawn"]).select_related("actor")[:100]
     from transport.progress import progress
-    return {**summary(order),"delivery":order.delivery,"calculation":order.calculation.snapshot,"fulfillment":progress(order),
+    return {**summary(order),"delivery":order.delivery,"calculation":order.calculation.snapshot,"fulfillment":progress(order),"legacy_origin":origin_json(order),
         "history":[{"action":a.action,"actor":a.actor.username,"before":a.before,"after":a.after,
             "reason":a.reason,"created_at":a.created_at.isoformat()} for a in history]}
 

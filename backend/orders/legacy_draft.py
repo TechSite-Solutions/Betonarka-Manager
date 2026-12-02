@@ -13,7 +13,7 @@ from catalog.calculation import calculation_access,calculate,process,fingerprint
 from catalog.models import Product,Calculation
 from crm.models import Customer
 from crm.services import text_field
-from .models import LegacyDraftOrigin,Order
+from .models import LegacyDraftOrigin,LegacySource,Order
 from .services import authorize,rows,schedule,delivery_snapshot,create_order,get_order
 
 BASE={"action","namespace","source_key","plant_id","customer_id","product_id","quantity","scheduled_local","address","reason","confirm_concrete_only"}
@@ -62,6 +62,8 @@ def transfer(actor,org,data):
             raise ValidationError("Identifikátor požadavku byl již použit.")
     elif origin is not None:
         raise ValidationError("Tento zdrojový řádek již byl převeden.")
+    if not LegacySource.objects.filter(organization=org,namespace=namespace).exists():
+        raise ValidationError("Vyberte registrovaný zdroj původního plánovače.")
     product=Product.objects.filter(organization=org,pk=product_id,active=True,category="concrete",unit="m3").first()
     if product is None:
         raise ValidationError("Vyberte dostupný beton v m³.")

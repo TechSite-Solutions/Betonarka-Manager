@@ -4,7 +4,7 @@ Webová aplikace pro plánování dodávek betonu, čerpadel, úkolů a poznáme
 
 ## Vývoj ERP — začněte zde
 
-Na větvi `feature/erp-foundation` je samostatný ERP vývoj (Django/PostgreSQL, React/TypeScript). Pro pokračování bez historie chatu otevřete [HANDOVER](docs/HANDOVER.md), [PROJECT_STATUS](docs/PROJECT_STATUS.md), [ROADMAP](docs/ROADMAP.md), [REQUIREMENTS](docs/REQUIREMENTS.md) a [TESTING](docs/TESTING.md). ERP není připraveno k produkčnímu nasazení. Aktuální kontrolní brána je V-4K; veřejné demo a původní plánovač se nemění. Repozitář je veřejný, používejte pouze syntetická data.
+Na větvi `feature/erp-foundation` je samostatný ERP vývoj (Django/PostgreSQL, React/TypeScript). Pro pokračování bez historie chatu otevřete [HANDOVER](docs/HANDOVER.md), [PROJECT_STATUS](docs/PROJECT_STATUS.md), [ROADMAP](docs/ROADMAP.md), [REQUIREMENTS](docs/REQUIREMENTS.md) a [TESTING](docs/TESTING.md). ERP není připraveno k produkčnímu nasazení. Aktuální kontrolní bránu uvádí PROJECT_STATUS; veřejné demo a původní plánovač se nemění. Repozitář je veřejný, používejte pouze syntetická data.
 
 Níže je návod pro původní statický plánovač, nikoli ERP. ERP lokální spuštění: [ERP-DEVELOPMENT](docs/ERP-DEVELOPMENT.md).
 

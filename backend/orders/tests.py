@@ -682,7 +682,10 @@ class OrderTests(TestCase):
 
 
     def legacy_draft_payload(self):
-        return {"action":"preview","namespace":str(uuid4()),"source_key":"a"*64,"plant_id":str(self.a.pk),
+        from .legacy_sources import register
+        source,_=register(self.owner,self.org,{"label":"Synthetic planner "+str(uuid4()),"existing_namespace":None,
+            "request_id":str(uuid4()),"reason":"Synthetic identity review","confirm_identity":True})
+        return {"action":"preview","namespace":source["namespace"],"source_key":"a"*64,"plant_id":str(self.a.pk),
             "customer_id":str(self.customer.pk),"product_id":str(self.product.pk),"quantity":"2.5",
             "scheduled_local":"2027-01-05T08:30","address":"Synthetic reviewed delivery","reason":"Synthetic source review",
             "confirm_concrete_only":True}
@@ -763,3 +766,145 @@ class OrderTests(TestCase):
         self.assertEqual(self.post(data,url,c).status_code,403)
         self.assertEqual(self.client.get(url).status_code,405)
         self.assertEqual(LegacyDraftOrigin.objects.count(),0)
+
+    def test_legacy_sources_registration_replay_duplicates_and_immutability(self):
+        from .models import LegacySource
+        from django.db import DatabaseError,transaction
+        self.client.force_login(self.owner)
+        url=self.url+"legacy-sources/"
+        data={"label":"Synthetic Planner","existing_namespace":None,"request_id":str(uuid4()),
+            "reason":"Synthetic registration review","confirm_identity":True}
+        before=AuditEvent.objects.count()
+        response=self.post(data,url)
+        self.assertEqual(response.status_code,201,response.content)
+        result=response.json()
+        self.assertEqual(self.post(data,url).status_code,200)
+        self.assertEqual(self.post(data,url).json(),result)
+        self.assertEqual(AuditEvent.objects.count(),before+1)
+        self.assertEqual(self.post({**data,"label":"Changed label"},url).status_code,400)
+        for label in ("synthetic planner","  SYNTHETIC   PLANNER  ","Ｓｙｎｔｈｅｔｉｃ Planner"):
+            self.assertEqual(self.post({**data,"request_id":str(uuid4()),"label":label},url).status_code,400)
+        for delta in ({"confirm_identity":False},{"extra":"no"},{"label":" "},{"request_id":"invalid"},
+                      {"existing_namespace":str(uuid4()),"label":"Another source","request_id":str(uuid4())}):
+            self.assertEqual(self.post({**data,**delta},url).status_code,400,delta)
+        self.assertEqual(LegacySource.objects.count(),1)
+        before=AuditEvent.objects.count()
+        listing=self.client.get(url)
+        self.assertEqual(listing.status_code,200)
+        self.assertEqual(listing.json()["sources"],[result])
+        self.assertEqual(listing.json()["unregistered_namespaces"],[])
+        self.assertIn("no-store",listing["Cache-Control"])
+        self.assertEqual(self.client.get(url+"?page=0").status_code,400)
+        self.assertEqual(AuditEvent.objects.count(),before)
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                LegacySource.objects.all().update(namespace=uuid4())
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                LegacySource.objects.all().delete()
+
+    def test_legacy_sources_permissions_tenant_scope_and_atomic_audit(self):
+        from .models import LegacySource
+        from django.core.exceptions import ValidationError
+        from unittest.mock import patch
+        self.client.force_login(self.owner)
+        url=self.url+"legacy-sources/"
+        data={"label":"Synthetic scoped source","existing_namespace":None,"request_id":str(uuid4()),
+            "reason":"Synthetic review","confirm_identity":True}
+        permissions=["orders.view","orders.write","orders.legacy_import","crm.view","crm.terms.view","catalog.view","pricing.view","pricing.calculate"]
+        user=get_user_model().objects.create_user(username="synthetic-source-importer")
+        add_member(self.owner,self.org,user,permissions=permissions,all_plants=True)
+        restricted=get_user_model().objects.create_user(username="synthetic-source-restricted")
+        with self.assertRaisesMessage(ValidationError,"Správa organizace"):
+            add_member(self.owner,self.org,restricted,permissions=["orders.legacy_sources.manage"],all_plants=False,plant_ids=[str(self.a.pk)])
+        self.client.force_login(user)
+        self.assertEqual(self.client.get(url).status_code,200)
+        self.assertEqual(self.post(data,url).status_code,403)
+        self.client.force_login(self.reader)
+        self.assertEqual(self.client.get(url).status_code,403)
+        self.client.force_login(self.other_owner)
+        self.assertEqual(self.client.get(url).status_code,404)
+        self.assertEqual(self.post(data,url).status_code,404)
+        self.client.logout()
+        self.assertEqual(self.client.get(url).status_code,401)
+        self.client.force_login(self.owner)
+        csrf=Client(enforce_csrf_checks=True);csrf.force_login(self.owner)
+        self.assertEqual(self.post(data,url,csrf).status_code,403)
+        before=AuditEvent.objects.count()
+        with patch("orders.legacy_sources._audit",side_effect=RuntimeError("Synthetic audit failure")):
+            with self.assertRaises(RuntimeError):
+                self.post(data,url)
+        self.assertEqual(LegacySource.objects.count(),0)
+        self.assertEqual(AuditEvent.objects.count(),before)
+        manager=get_user_model().objects.create_user(username="synthetic-source-manager")
+        add_member(self.owner,self.org,manager,permissions=permissions+["orders.legacy_sources.manage"],all_plants=True)
+        self.client.force_login(manager)
+        self.assertEqual(self.post(data,url).status_code,201)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.post(data,url).status_code,400)
+        set_module(self.owner,self.org,"orders",False,"Synthetic disabled")
+        self.assertEqual(self.client.get(url).status_code,403)
+
+    def test_legacy_sources_adopt_existing_namespace_without_rewriting_origins(self):
+        from .models import LegacyDraftOrigin,LegacySource
+        order=self.create()
+        namespace=uuid4()
+        origin=LegacyDraftOrigin.objects.create(organization=self.org,order_id=order["id"],namespace=namespace,
+            source_key="b"*64,request_id=uuid4(),review_fingerprint="c"*64,author=self.owner)
+        before=dict(LegacyDraftOrigin.objects.values().get(pk=origin.pk))
+        url=self.url+"legacy-sources/"
+        self.assertEqual(self.client.get(url).json()["unregistered_namespaces"],[str(namespace)])
+        detail_url=self.url+order["id"]+"/"
+        self.assertFalse(self.client.get(detail_url).json()["legacy_origin"]["source_registered"])
+        data={"label":"Synthetic original planner","existing_namespace":str(namespace),"request_id":str(uuid4()),
+            "reason":"Reviewed earlier namespace","confirm_identity":True}
+        registered=self.post(data,url)
+        self.assertEqual(registered.status_code,201,registered.content)
+        self.assertEqual(registered.json()["namespace"],str(namespace))
+        self.assertEqual(LegacyDraftOrigin.objects.values().get(pk=origin.pk),before)
+        self.assertEqual(self.client.get(url).json()["unregistered_namespaces"],[])
+        result=self.client.get(detail_url).json()["legacy_origin"]
+        self.assertEqual(result["source_label"],data["label"])
+        self.assertTrue(result["source_registered"])
+        self.assertNotIn("review_fingerprint",result)
+        self.assertNotIn("request_id",result)
+        self.assertEqual(self.post({**data,"label":"Another alias","request_id":str(uuid4())},url).status_code,400)
+        self.assertEqual(LegacySource.objects.count(),1)
+
+    def test_legacy_source_required_and_provenance_survives_cancellation(self):
+        from .models import LegacyDraftOrigin
+        from .legacy_sources import register
+        self.client.force_login(self.owner)
+        url=self.url+"legacy-draft/"
+        data=self.legacy_draft_payload()
+        foreign,_=register(self.other_owner,self.other,{"label":"Synthetic foreign planner","existing_namespace":None,
+            "request_id":str(uuid4()),"reason":"Synthetic review","confirm_identity":True})
+        for namespace in (str(uuid4()),foreign["namespace"]):
+            self.assertEqual(self.post({**data,"namespace":namespace},url).status_code,400)
+        preview=self.post(data,url).json()
+        save={**data,"action":"save","fingerprint":preview["fingerprint"],"request_id":str(uuid4())}
+        created=self.post(save,url)
+        self.assertEqual(created.status_code,201,created.content)
+        detail_url=self.url+created.json()["order_id"]+"/"
+        before=self.client.get(detail_url).json()["legacy_origin"]
+        self.client.force_login(self.reader)
+        self.assertEqual(self.client.get(detail_url).json()["legacy_origin"],before)
+        self.assertEqual(self.post({"version":1,"status":"cancelled","reason":"Denied"},detail_url).status_code,403)
+        self.client.force_login(self.staff)
+        cancelled=self.post({"version":1,"status":"cancelled","reason":"Synthetic cancelled import"},detail_url)
+        self.assertEqual(cancelled.status_code,200,cancelled.content)
+        self.assertEqual(cancelled.json()["legacy_origin"],before)
+        self.client.force_login(self.owner)
+        counts=(Order.objects.count(),LegacyDraftOrigin.objects.count(),AuditEvent.objects.count())
+        replay=self.post(save,url)
+        self.assertEqual(replay.status_code,200)
+        self.assertEqual(replay.json()["status"],"cancelled")
+        self.assertEqual(self.post(data,url).status_code,400)
+        self.assertEqual(self.post({**save,"request_id":str(uuid4())},url).status_code,400)
+        self.assertEqual((Order.objects.count(),LegacyDraftOrigin.objects.count(),AuditEvent.objects.count()),counts)
+        other=self.create(self.b)
+        self.assertIsNone(self.client.get(self.url+other["id"]+"/").json()["legacy_origin"])
+        self.client.force_login(self.reader)
+        self.assertEqual(self.client.get(self.url+other["id"]+"/").status_code,404)
+        self.client.force_login(self.other_owner)
+        self.assertEqual(self.client.get(detail_url).status_code,404)

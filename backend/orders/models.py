@@ -85,3 +85,23 @@ class LegacyDraftOrigin(models.Model):
     created_at=models.DateTimeField(auto_now_add=True)
     class Meta:
         constraints=[models.UniqueConstraint(fields=["organization","namespace","source_key"],name="orders_legacy_origin_identity"),models.UniqueConstraint(fields=["organization","request_id"],name="orders_legacy_origin_request")]
+
+
+class LegacySource(models.Model):
+    """Immutable registration; repeated backups reuse the same namespace."""
+    id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    organization=models.ForeignKey("core.Organization",on_delete=models.PROTECT)
+    namespace=models.UUIDField(default=uuid.uuid4)
+    label=models.CharField(max_length=120)
+    label_key=models.CharField(max_length=360)
+    request_id=models.UUIDField()
+    creation_fingerprint=models.CharField(max_length=64)
+    author=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    created_at=models.DateTimeField(auto_now_add=True)
+    class Meta:
+        ordering=["label_key","id"]
+        constraints=[
+            models.UniqueConstraint(fields=["organization","namespace"],name="orders_legacy_source_namespace"),
+            models.UniqueConstraint(fields=["organization","label_key"],name="orders_legacy_source_label"),
+            models.UniqueConstraint(fields=["organization","request_id"],name="orders_legacy_source_request"),
+        ]

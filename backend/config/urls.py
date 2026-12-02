@@ -15,7 +15,7 @@ def health(request):
 from core import views, admin_views, invitation_views, account_views
 from crm import views as crm_views, commercial
 from catalog import views as catalog_views, calculation
-from orders import views as order_views, calendar as dispatch_calendar, planner_views, print_plan, preferences as planner_preferences, repeat as order_repeat, legacy_review, legacy_draft
+from orders import views as order_views, calendar as dispatch_calendar, planner_views, print_plan, preferences as planner_preferences, repeat as order_repeat, legacy_review, legacy_draft, legacy_sources
 from transport import views as transport_views, routing
 from inventory import views as inventory_views, purchase_views, valuation_views
 from production import views as production_views, job_views, raw_waste_views
@@ -60,6 +60,7 @@ urlpatterns = [
     path("api/v1/organizations/<uuid:organization_id>/orders/", order_views.orders),
     path("api/v1/organizations/<uuid:organization_id>/orders/legacy-review/", legacy_review.view),
     path("api/v1/organizations/<uuid:organization_id>/orders/legacy-draft/", legacy_draft.view),
+    path("api/v1/organizations/<uuid:organization_id>/orders/legacy-sources/", legacy_sources.view),
     path("api/v1/organizations/<uuid:organization_id>/orders/<uuid:order_id>/confirmation/", transport_views.confirmation),
     path("api/v1/organizations/<uuid:organization_id>/orders/<uuid:order_id>/delivery/", order_views.delivery),
     path("api/v1/organizations/<uuid:organization_id>/orders/<uuid:order_id>/repeat-suggestions/", order_repeat.view),
