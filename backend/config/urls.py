@@ -12,7 +12,7 @@ def health(request):
         return JsonResponse({"status": "unavailable"}, status=503)
     return JsonResponse({"status": "ok"})
 
-from core import views, admin_views, invitation_views
+from core import views, admin_views, invitation_views, account_views
 
 urlpatterns = [
     path("api/v1/health/", health),
@@ -29,4 +29,9 @@ urlpatterns = [
     path("api/v1/organizations/<uuid:organization_id>/invitations/", invitation_views.manage),
     path("api/v1/organizations/<uuid:organization_id>/invitations/<uuid:invitation_id>/revoke/", invitation_views.revoke),
     path("api/v1/invitations/accept/", invitation_views.accept),
+    path("api/v1/account/security/", account_views.status),
+    path("api/v1/account/password/", account_views.change_password),
+    path("api/v1/account/mfa/begin/", account_views.begin),
+    path("api/v1/account/mfa/confirm/", account_views.confirm),
+    path("api/v1/account/mfa/disable/", account_views.disable),
 ]
