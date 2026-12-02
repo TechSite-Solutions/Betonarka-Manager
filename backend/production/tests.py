@@ -334,3 +334,26 @@ class ProductionTests(TestCase):
         c=Client(enforce_csrf_checks=True)
         c.force_login(self.owner)
         self.assertEqual(c.post(url+"batches/",payload,content_type="application/json").status_code,403)
+
+    def test_inventory_overview_shows_production_commitments_without_production_access(self):
+        self.client.force_login(self.owner)
+        recipe=self.recipe().json()
+        self.stock(self.cement,"4000")
+        self.stock(self.sand,"10")
+        order=self.order(self.c25,"10")
+        r=self.reserve_job(self.job_payload(order,recipe))
+        self.assertEqual(r.status_code,201,r.content)
+        worker=get_user_model().objects.create_user(username="synthetic-stock-only")
+        add_member(self.owner,self.org,worker,permissions=["inventory.view"],all_plants=False,plant_ids=[str(self.a.pk)])
+        self.client.force_login(worker)
+        url=f"/api/v1/organizations/{self.org.pk}/inventory/{self.a.pk}/overview/"
+        response=self.client.get(url)
+        self.assertEqual(response.status_code,200,response.content)
+        rows={m["sku"]:m for m in response.json()["materials"]}
+        self.assertEqual(rows["DEMO-CEMENT"]["known_stock"],"4000.000")
+        self.assertEqual(rows["DEMO-CEMENT"]["reserved"],"3000.000")
+        self.assertEqual(rows["DEMO-CEMENT"]["available"],"1000.000")
+        self.assertNotIn("jobs",response.json())
+        self.assertEqual(self.client.get(self.base+"jobs/").status_code,403)
+        set_module(self.owner,self.org,"production",False,"Disable production")
+        self.assertEqual({m["sku"]:m for m in self.client.get(url).json()["materials"]}["DEMO-CEMENT"]["reserved"],"3000.000")
