@@ -68,7 +68,7 @@ def weekly(actor,org,plant_id,week):
         day["orders"].append({"id":str(o.pk),"version":o.version,"status":o.status,
             "scheduled_local":local.strftime("%Y-%m-%dT%H:%M"),"customer_name":snap["customer_name"],
             "customer_code":snap["customer_code"],"items":items,"concrete_m3":volume(concrete),
-            "unclassified":unknown,"fulfillment":progress(o,o.fulfillment_trips)})
+            "unclassified":unknown,"confirmed_at":o.confirmed_at.isoformat() if o.confirmed_at else None,"fulfillment":progress(o,o.fulfillment_trips)})
     for day in days.values():
         day["planned_m3"]=volume(day.pop("planned"))
         day["draft_m3"]=volume(day.pop("draft"))
