@@ -96,7 +96,7 @@ function PlantTransport({organization,plant,permissions,request}:{organization:s
         <label>Množství betonu (m³)<input required type="number" min=".001" max={chosen?.capacity_m3??"9999.999"} step=".001" disabled={busy} value={booking.quantity_m3} onChange={e=>setBooking({...booking,quantity_m3:e.target.value})}/></label>
         <label>Začátek rezervace<input type="datetime-local" required disabled={busy} value={booking.starts_local} onChange={e=>setBooking({...booking,starts_local:e.target.value})}/></label>
         <button type="button" disabled={busy} onClick={()=>setShowRoute(v=>!v)}>{showRoute?"Skrýt odhad trasy":"Odhad trasy Mapy.com"}</button>
-        {showRoute&&<RoutePreview key={selected.id} url={url+"route-preview/"} orderId={selected.id} starts={booking.starts_local} request={request}/>}
+        {showRoute&&<RoutePreview key={selected.id+":"+booking.starts_local} url={url+"route-preview/"} orderId={selected.id} starts={booking.starts_local} request={request}/>}
         <label>Konec rezervace<input type="datetime-local" required disabled={busy} value={booking.ends_local} onChange={e=>setBooking({...booking,ends_local:e.target.value})}/></label>
         <p>Časové pásmo: {plant.timezone??"Europe/Prague"}. Všechny vybrané zdroje jsou rezervovány na celý interval.</p>
         <button disabled={busy||!trips?.totals||remaining==null||Number(remaining)<=0}>Rezervovat jízdu</button>
