@@ -1,4 +1,6 @@
 import secrets
+from types import SimpleNamespace
+from unittest.mock import patch
 from cryptography.fernet import Fernet
 import pyotp
 from django.contrib.auth import get_user_model
@@ -79,3 +81,17 @@ class AccountSecurityTests(TestCase):
         self.client.force_login(self.user)
         self.assertFalse(self.client.get("/api/v1/account/security/").json()["mfa_available"])
         self.assertEqual(self.post("account/mfa/begin/",{"current_password":self.password}).status_code,400)
+
+    def test_next_totp_interval_and_csrf(self):
+        secret,_,_=self.enroll()
+        device=MFADevice.objects.get(user=self.user)
+        next_step=device.last_step+1
+        self.client.logout()
+        data={"username":self.user.username,"password":self.password,
+            "code":pyotp.TOTP(secret).at(next_step*30)}
+        with patch("core.mfa.time",SimpleNamespace(time=lambda:next_step*30)):
+            self.assertEqual(self.post("session/login/",data).status_code,200)
+        c=Client(enforce_csrf_checks=True)
+        self.user.refresh_from_db()
+        c.force_login(self.user)
+        self.assertEqual(self.post("account/mfa/disable/",{},c).status_code,403)
