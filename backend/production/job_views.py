@@ -10,11 +10,11 @@ from core.models import Organization
 from catalog.views import page_number
 from catalog.calculation import uuid_value
 from orders.models import Order
-from .models import ProductionJob
+from .models import ProductionJob,ProductionBatch
 from . import jobs as svc
 
 def failure(exc):
-    if isinstance(exc,(Order.DoesNotExist,ProductionJob.DoesNotExist)):
+    if isinstance(exc,(Order.DoesNotExist,ProductionJob.DoesNotExist,ProductionBatch.DoesNotExist)):
         return JsonResponse({"error":"Výrobní úkol nebo objednávka nenalezena."},status=404)
     return fail(exc)
 
@@ -118,4 +118,18 @@ def actual_costs(request,organization_id,plant_id,order_id):
     try:
         return JsonResponse(order_report(request.user,org,plant_id,order_id))
     except (PermissionDenied,ValidationError,Order.DoesNotExist) as exc:
+        return failure(exc)
+
+@never_cache
+@csrf_protect
+@require_POST
+def void_batch(request,organization_id,plant_id,job_id,batch_id):
+    from .corrections import void_batch as correct
+    from .batches import serialize
+    org,error=scoped(request,organization_id)
+    if error is not None:
+        return error
+    try:
+        return JsonResponse(serialize(correct(request.user,org,plant_id,job_id,batch_id,body(request))))
+    except (PermissionDenied,ValidationError,IntegrityError,ProductionJob.DoesNotExist,ProductionBatch.DoesNotExist) as exc:
         return failure(exc)
