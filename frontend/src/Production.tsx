@@ -5,6 +5,7 @@ import {ProductionJobs} from "./ProductionJobs";
 import {RawWaste} from "./RawWaste";
 import {ProductionCosts} from "./ProductionCosts";
 import {AllocationPreview} from "./AllocationPreview";
+import {SharedCosts} from "./SharedCosts";
 type Request=<T>(url:string,data?:object)=>Promise<T>;
 type Plant={id:string;name:string;timezone?:string};
 type Product={id:string;name:string;sku:string;unit:string};
@@ -88,6 +89,7 @@ function PlantProduction({organization,plant,permissions,modules,request}:{organ
     {["orders.view","inventory.view"].every(p=>permissions.includes(p))&&["orders","inventory"].every(m=>modules.includes(m))&&<ProductionJobs base={base} organization={organization} plantId={plant.id} canPlan={plan} canRecord={permissions.includes("production.record")&&permissions.includes("inventory.move")} canViewCosts={permissions.includes("production.actual_cost.view")&&permissions.includes("inventory.valuation.view")} canViewDirectCosts={permissions.includes("production.direct_cost.view")} canRecordDirectCosts={permissions.includes("production.direct_cost.record")} canCorrect={["production.correct","inventory.move","inventory.adjust"].every(p=>permissions.includes(p))} canClose={permissions.includes("production.close")} canWaste={permissions.includes("production.waste.record")} request={request}/>}
     {permissions.includes("inventory.view")&&modules.includes("inventory")&&<RawWaste base={base} canRecord={permissions.includes("production.raw_waste.record")} request={request}/>}
     {["production.direct_cost.view","orders.view","inventory.view"].every(p=>permissions.includes(p))&&["orders","inventory"].every(m=>modules.includes(m))&&<AllocationPreview base={base} day={day} request={request}/>}
+    {["production.shared_cost.view","orders.view","inventory.view"].every(p=>permissions.includes(p))&&["orders","inventory"].every(m=>modules.includes(m))&&<SharedCosts base={base} canRecord={permissions.includes("production.shared_cost.record")} request={request}/>}
     {plan&&<section className="crm-notes inventory"><h3>Plán potřeby materiálu</h3>
       <p>Hrubá potřeba všech interně naplánovaných objednávek v období podle aktuálních receptur. Nejde o zbývající výrobu, rezervaci ani výdej; již dodané objednávky mohou být zahrnuty.</p>
       <form className="crm-form" onSubmit={calculate}><label>Od data<input type="date" required min="1900-01-01" max="2199-12-31" disabled={busy} value={day} onChange={e=>{setDay(e.target.value);setResult(null);}}/></label><label>Počet dní<input type="number" required min="1" max="31" step="1" disabled={busy} value={days} onChange={e=>{setDays(e.target.value);setResult(null);}}/></label><button disabled={busy}>Vypočítat potřebu</button></form>

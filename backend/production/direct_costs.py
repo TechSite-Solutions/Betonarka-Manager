@@ -3,7 +3,7 @@ import re
 from decimal import Decimal,localcontext
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Sum,Count
+from django.db.models import Sum,Count,Q
 from core.models import Organization
 from core.services import _audit
 from catalog.calculation import uuid_value
@@ -12,7 +12,7 @@ from orders.models import Order
 from orders.services import get_order
 from .jobs import access
 from .services import authorize
-from .models import DirectCostEvidence
+from .models import DirectCostEvidence,SharedCostEvidence
 
 CATEGORIES=["energy","labor","fuel","external_transport","direct_service"]
 
@@ -85,6 +85,8 @@ def record(actor,org,plant_id,order_id,data):
         raise ValidationError("Objednávka se změnila nebo není naplánována.")
     if DirectCostEvidence.objects.filter(plant=plant,source=source,document=document,line_reference=line).exists():
         raise ValidationError("Položka podkladu je již evidována.")
+    if SharedCostEvidence.objects.filter(plant=plant).filter(Q(source=source,document=document,line_reference=line)|Q(request_id=request_id)).exists():
+        raise ValidationError("Podklad nebo identifikátor požadavku je již evidován jako společný náklad.")
     row=DirectCostEvidence.objects.create(plant=plant,order=order,category=category,source=source,document=document,
         line_reference=line,amount=amount,order_version=version,reason=reason,request_id=request_id,author=actor)
     _audit(org,actor,"production.direct_cost_recorded",row,after={"order_id":str(order.pk),"category":category},reason=reason)

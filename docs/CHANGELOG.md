@@ -47,3 +47,5 @@ I-03B-read CI failure observed at 61dc7b597dbeb8d74e32638cdd243f9ea7fa0e4b: [run
 Next: verify corrected I-03B-read full backend 133 tests, migration checks, frontend and isolated Compose/cleanup on exact HEAD. I-03C remains planned; no new allocation or posting while CI is red. Shared-cost policy, nonoverlap and completeness approval, I-01/I-02 settlement, Windows helper #3, browser/concurrency acceptance remain open. No real data, merge/deploy. Preserve main and gh-pages.
 
 2026-12-02 — I-03B corrected full CI 133/133 twice; added hypothetical planned-volume allocation preview, exact-cent conservation, Czech UI and two regression methods. Exact new-code CI pending.
+
+2026-12-02 — I-03C.1 full CI 135/135 twice; added pending shared expense evidence by plant/period, bidirectional direct/shared duplicate guard, Czech UI, migration and two regression methods. Exact new-code CI pending.

@@ -1238,3 +1238,91 @@ class ProductionTests(TestCase):
         self.client.force_login(self.owner)
         set_module(self.owner,self.org,"inventory",False,"Synthetic disable")
         self.assertEqual(self.client.post(url,data,content_type="application/json").status_code,403)
+
+
+    def test_shared_cost_evidence_periods_replay_and_cross_registry_duplicates(self):
+        from .models import SharedCostEvidence,DirectCostEvidence
+        from inventory.models import ValuationEvent
+        from core.models import AuditEvent
+        self.client.force_login(self.owner)
+        order=self.order(self.c25,"10")
+        direct=self.base+"orders/"+str(order.pk)+"/direct-costs/"
+        url=self.base+"shared-costs/"
+        cost_before=self.client.get(self.base+"orders/"+str(order.pk)+"/cost-review/").json()
+        counts=lambda:(Movement.objects.count(),ValuationEvent.objects.count(),DirectCostEvidence.objects.count())
+        before=counts()
+        data={"category":"energy","period_start":"2027-01-01","period_end":"2027-02-01","source":"DEMO-ENERGY",
+            "document":"DEMO-SHARED","line_reference":"1","amount":"12345.67","reason":"Synthetic period expense",
+            "request_id":str(uuid4()),"confirm_evidence_only":True}
+        response=self.client.post(url,data,content_type="application/json")
+        self.assertEqual(response.status_code,201,response.content)
+        row=response.json()
+        self.assertEqual(row["amount"],"12345.67")
+        self.assertEqual(row["status"],"pending")
+        self.assertFalse(row["allocated"])
+        self.assertEqual(self.client.post(url,data,content_type="application/json").status_code,200)
+        self.assertEqual(self.client.post(url,{**data,"amount":"1"},content_type="application/json").status_code,400)
+        self.assertEqual(self.client.post(url,{**data,"source":"demo-energy","request_id":str(uuid4())},content_type="application/json").status_code,400)
+        for start,end,expected in (("2027-01-15","2027-02-15",1),("2027-02-01","2027-03-01",0),("2026-12-01","2027-01-01",0)):
+            result=self.client.get(url,{"from":start,"until_exclusive":end}).json()
+            self.assertEqual(len(result["entries"]),expected)
+        self.assertEqual(self.client.get(url).json()["entries"],[row])
+        self.assertFalse(self.client.get(url).json()["complete"])
+        self.assertEqual(self.client.get(url,{"page":2}).json()["entries"],[])
+        d={"category":"energy","source":"DEMO-ENERGY","document":"DEMO-SHARED","line_reference":"1",
+            "amount":"10","reason":"Synthetic direct expense","order_version":self.client.get(direct).json()["order_version"],
+            "request_id":str(uuid4()),"confirm_direct_nonoverlap":True}
+        self.assertEqual(self.client.post(direct,d,content_type="application/json").status_code,400)
+        self.assertEqual(self.client.post(direct,{**d,"document":"DEMO-OTHER","request_id":data["request_id"]},content_type="application/json").status_code,400)
+        self.assertEqual(counts(),before)
+        self.assertEqual(self.client.get(self.base+"orders/"+str(order.pk)+"/cost-review/").json(),cost_before)
+        self.assertEqual(self.client.post(direct,{**d,"document":"DEMO-DIRECT"},content_type="application/json").status_code,201)
+        self.assertEqual(self.client.post(url,{**data,"document":"DEMO-DIRECT","request_id":str(uuid4())},content_type="application/json").status_code,400)
+        self.assertEqual(self.client.post(url,{**data,"document":"DEMO-OTHER","request_id":d["request_id"]},content_type="application/json").status_code,400)
+        self.assertEqual(SharedCostEvidence.objects.count(),1)
+        self.assertEqual(AuditEvent.objects.filter(action="production.shared_cost_recorded").count(),1)
+        for mutate in (lambda:SharedCostEvidence.objects.all().update(reason="Rewrite"),lambda:SharedCostEvidence.objects.all().delete()):
+            with self.assertRaises(DatabaseError):
+                with transaction.atomic():
+                    mutate()
+
+    def test_shared_cost_validation_permissions_and_no_read_mutation(self):
+        from .models import SharedCostEvidence
+        from core.models import AuditEvent
+        self.client.force_login(self.owner)
+        url=self.base+"shared-costs/"
+        data={"category":"overhead","period_start":"2027-01-01","period_end":"2027-02-01","source":"DEMO-SOURCE",
+            "document":"DEMO-OVERHEAD","line_reference":"1","amount":"10.00","reason":"Synthetic overhead",
+            "request_id":str(uuid4()),"confirm_evidence_only":True}
+        for change in ({"category":"material"},{"amount":"0"},{"amount":"-1"},{"amount":"1.001"},{"amount":10},
+            {"period_start":"2027-02-30"},{"period_end":"2027-01-01"},{"period_end":"2028-02-01"},
+            {"source":"ß"*80},{"document":""},{"reason":""},{"confirm_evidence_only":False}):
+            self.assertEqual(self.client.post(url,{**data,**change},content_type="application/json").status_code,400,change)
+        self.assertEqual(self.client.get(url,{"from":"2027-01-01"}).status_code,400)
+        self.assertEqual(self.client.get(url,{"page":0}).status_code,400)
+        c=Client(enforce_csrf_checks=True)
+        c.force_login(self.owner)
+        self.assertEqual(c.post(url,data,content_type="application/json").status_code,403)
+        self.assertEqual(SharedCostEvidence.objects.count(),0)
+        reader=get_user_model().objects.create_user(username="synthetic-shared-reader")
+        recorder=get_user_model().objects.create_user(username="synthetic-shared-recorder")
+        grants=["production.view","orders.view","inventory.view","production.shared_cost.view"]
+        add_member(self.owner,self.org,reader,permissions=grants,all_plants=False,plant_ids=[str(self.a.pk)])
+        add_member(self.owner,self.org,recorder,permissions=grants+["production.shared_cost.record"],all_plants=False,plant_ids=[str(self.a.pk)])
+        self.client.force_login(self.worker)
+        self.assertEqual(self.client.get(url).status_code,403)
+        self.client.force_login(recorder)
+        response=self.client.post(url,data,content_type="application/json")
+        self.assertEqual(response.status_code,201,response.content)
+        self.client.force_login(reader)
+        before=AuditEvent.objects.count()
+        self.assertEqual(self.client.get(url).json()["entries"],[response.json()])
+        self.assertEqual(self.client.post(url,data,content_type="application/json").status_code,403)
+        self.assertEqual(self.client.get(self.other_base+"shared-costs/").status_code,403)
+        self.client.force_login(self.foreign)
+        self.assertEqual(self.client.get(url).status_code,404)
+        self.assertEqual(AuditEvent.objects.count(),before)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.get(self.other_base+"shared-costs/").json()["entries"],[])
+        set_module(self.owner,self.org,"inventory",False,"Synthetic disable")
+        self.assertEqual(self.client.get(url).status_code,403)

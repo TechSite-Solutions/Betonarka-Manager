@@ -204,3 +204,21 @@ def allocation_preview(request,organization_id,plant_id):
         return JsonResponse(preview(request.user,org,plant_id,body(request)))
     except (PermissionDenied,ValidationError) as exc:
         return failure(exc)
+
+
+@never_cache
+@csrf_protect
+@require_http_methods(["GET","POST"])
+def shared_costs(request,organization_id,plant_id):
+    from . import shared_costs as costs
+    org,error=scoped(request,organization_id)
+    if error is not None:
+        return error
+    try:
+        if request.method=="POST":
+            row,created=costs.record(request.user,org,plant_id,body(request))
+            return JsonResponse(costs.serialize(row),status=201 if created else 200)
+        return JsonResponse(costs.report(request.user,org,plant_id,page_number(request),
+            request.GET.get("from"),request.GET.get("until_exclusive")))
+    except (PermissionDenied,ValidationError,IntegrityError) as exc:
+        return failure(exc)

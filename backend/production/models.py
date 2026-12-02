@@ -160,3 +160,29 @@ class DirectCostEvidence(models.Model):
             models.UniqueConstraint(fields=["plant","source","document","line_reference"],name="production_direct_cost_source_line"),
             models.UniqueConstraint(fields=["plant","request_id"],name="production_direct_cost_request"),
         ]
+
+
+class SharedCostEvidence(models.Model):
+    """Documented expense of one plant for a period; pending, never allocated here."""
+    id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    plant=models.ForeignKey("core.Plant",on_delete=models.PROTECT,related_name="shared_cost_evidence")
+    category=models.CharField(max_length=24)
+    period_start=models.DateField()
+    period_end=models.DateField()
+    source=models.CharField(max_length=80)
+    document=models.CharField(max_length=100)
+    line_reference=models.CharField(max_length=40)
+    amount=models.DecimalField(max_digits=24,decimal_places=2)
+    request_id=models.UUIDField()
+    reason=models.CharField(max_length=500)
+    author=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    created_at=models.DateTimeField(auto_now_add=True)
+    class Meta:
+        ordering=["-period_start","-created_at","id"]
+        constraints=[
+            models.CheckConstraint(condition=models.Q(amount__gt=0),name="production_shared_cost_positive"),
+            models.CheckConstraint(condition=models.Q(category__in=["energy","labor","fuel","external_transport","direct_service","depreciation","overhead"]),name="production_shared_cost_category"),
+            models.CheckConstraint(condition=models.Q(period_end__gt=models.F("period_start")),name="production_shared_cost_period"),
+            models.UniqueConstraint(fields=["plant","source","document","line_reference"],name="production_shared_cost_source_line"),
+            models.UniqueConstraint(fields=["plant","request_id"],name="production_shared_cost_request"),
+        ]
