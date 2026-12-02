@@ -1,5 +1,6 @@
 """Tenant-scoped administration API. No public registration or global user search."""
 import json
+import math
 from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError
@@ -26,8 +27,24 @@ def body(request):
         data = json.loads(request.body)
         if not isinstance(data, dict):
             raise ValueError()
+        # JSON escapes can decode into characters PostgreSQL text and UTF-8
+        # cannot represent. Reject them before hashing or database writes.
+        pending = [data]
+        while pending:
+            value = pending.pop()
+            if isinstance(value, dict):
+                pending.extend(value.keys())
+                pending.extend(value.values())
+            elif isinstance(value, list):
+                pending.extend(value)
+            elif isinstance(value, str):
+                if "\x00" in value:
+                    raise ValueError()
+                value.encode("utf-8", errors="strict")
+            elif isinstance(value, float) and not math.isfinite(value):
+                raise ValueError()
         return data
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, RecursionError):
         raise ValidationError("Neplatná data.")
 
 def string(data, key, limit):

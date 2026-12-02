@@ -341,3 +341,30 @@ class InventoryTests(TestCase):
             self.assertEqual(self.post(self.base+"receipts/",{**payload,**change}).status_code,400)
         self.assertEqual(Movement.objects.count(),before)
         self.assertEqual(self.post(self.base+"storages/",{**self.payload,"code":"INVALID","kind":[]}).status_code,400)
+
+    def test_purchase_rejects_nonrepresentable_json_without_side_effects(self):
+        import json
+        from .models import PurchaseReceipt, ValuationEvent
+        s, supplier, path, payload = self.purchase_fixture()
+        url = self.base + "receipts/"
+        before = (Movement.objects.count(), ValuationEvent.objects.count(), PurchaseReceipt.objects.count())
+        for changes in [
+            {"document": "A\x00B"},
+            {"line_reference": "\ud800"},
+            {"nested": [{"\udfff": "x"}]},
+            {"quantity": float("nan")},
+            {"unit_price": float("inf")},
+        ]:
+            with self.subTest(changes=repr(changes)):
+                raw = json.dumps({**payload, **changes}, ensure_ascii=True)
+                response = self.client.post(url, raw, content_type="application/json")
+                self.assertEqual(response.status_code, 400, response.content)
+                self.assertEqual((Movement.objects.count(), ValuationEvent.objects.count(), PurchaseReceipt.objects.count()), before)
+        deep = '{"nested":' + '[' * 1200 + '0' + ']' * 1200 + '}'
+        response = self.client.post(url, deep, content_type="application/json")
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual((Movement.objects.count(), ValuationEvent.objects.count(), PurchaseReceipt.objects.count()), before)
+        # A valid supplementary Unicode character (JSON surrogate pair) is accepted.
+        raw = json.dumps({**payload, "document": "DODÁVKA-\U0001f600"}, ensure_ascii=True)
+        response = self.client.post(url, raw, content_type="application/json")
+        self.assertEqual(response.status_code, 201, response.content)

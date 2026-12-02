@@ -60,7 +60,25 @@ jobs:
       - run: npm run build
   compose:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    env:
+      COMPOSE_PROJECT_NAME: betonarka-ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
-      - run: docker compose --env-file .env.erp.example -f docker-compose.erp.yml config --quiet
+      - name: Validate both Compose configurations
+        run: |
+          docker compose --env-file .env.erp.example -f docker-compose.erp.yml config --quiet
+          docker compose --env-file .env.erp.example -f docker-compose.ci.yml config --quiet
+      - name: Execute isolated backend and frontend validation
+        shell: bash
+        run: |
+          set +e
+          docker compose --env-file .env.erp.example -f docker-compose.ci.yml run --rm -T backend
+          backend_status=$?
+          docker compose --env-file .env.erp.example -f docker-compose.ci.yml run --rm -T frontend
+          frontend_status=$?
+          echo "Isolated backend exit: $backend_status; frontend exit: $frontend_status"
+          if [ "$backend_status" -ne 0 ] || [ "$frontend_status" -ne 0 ]; then exit 1; fi
+      - name: Remove only isolated validation containers and volumes
+        if: always()
+        run: docker compose --env-file .env.erp.example -f docker-compose.ci.yml down --volumes --remove-orphans
