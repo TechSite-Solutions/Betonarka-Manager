@@ -61,6 +61,7 @@ urlpatterns = [
     path("api/v1/organizations/<uuid:organization_id>/transport/<uuid:plant_id>/trips/", transport_views.trips),
     path("api/v1/organizations/<uuid:organization_id>/transport/<uuid:plant_id>/trips/<uuid:trip_id>/execute/", transport_views.execute),
     path("api/v1/organizations/<uuid:organization_id>/transport/<uuid:plant_id>/trips/<uuid:trip_id>/return-observation/", transport_views.observe_return),
+    path("api/v1/organizations/<uuid:organization_id>/transport/<uuid:plant_id>/return-review/", transport_views.return_review),
     path("api/v1/organizations/<uuid:organization_id>/transport/<uuid:plant_id>/trips/<uuid:trip_id>/cancel/", transport_views.cancel),
     path("api/v1/organizations/<uuid:organization_id>/inventory/<uuid:plant_id>/overview/", inventory_views.overview),
     path("api/v1/organizations/<uuid:organization_id>/inventory/<uuid:plant_id>/products/", inventory_views.products),

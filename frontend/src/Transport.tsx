@@ -44,6 +44,7 @@ function PlantTransport({organization,plant,permissions,request}:{organization:s
   const [cancel,setCancel]=useState<Trip|null>(null);
   const [cancelReason,setCancelReason]=useState("");
   const [revision,setRevision]=useState(0);
+  const [showReturnReview,setShowReturnReview]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -114,6 +115,7 @@ function PlantTransport({organization,plant,permissions,request}:{organization:s
       {cancel&&plan&&<form onSubmit={e=>{e.preventDefault();void mutate(()=>request(url+"trips/"+cancel.id+"/cancel/",{version:cancel.version,reason:cancelReason}),()=>setCancel(null),"Rezervace byla zrušena.");}}><h4>Zrušit rezervaci · {cancel.mixer}</h4><label>Důvod<input required maxLength={500} disabled={busy} value={cancelReason} onChange={e=>setCancelReason(e.target.value)}/></label><button disabled={busy}>Potvrdit zrušení</button> <button type="button" disabled={busy} onClick={()=>setCancel(null)}>Zpět</button></form>}
       <div className="crm-pages"><button disabled={busy||!!returnDraft||page<=1} onClick={()=>setPage(n=>n-1)}>Předchozí</button><span>{page}</span><button disabled={busy||!!returnDraft||!trips?.has_next} onClick={()=>setPage(n=>n+1)}>Další</button></div>
     </section>}
+    {orderView&&<section className="crm-notes"><h3>Návraty betonu k vypořádání</h3><button type="button" disabled={busy} onClick={()=>setShowReturnReview(v=>!v)}>{showReturnReview?"Skrýt přehled":"Zobrazit všechny nevyřešené návraty"}</button>{showReturnReview&&<ReturnReview url={url+"return-review/"} request={request} revision={revision} zone={plant.timezone??"Europe/Prague"}/>}</section>}
     <button disabled={busy} onClick={()=>{select(null);setRevision(n=>n+1);}}>Obnovit</button>
   </div>;
 }
@@ -124,4 +126,28 @@ export function Transport({organization,plants,permissions,request}:{organizatio
     {plant?<><label>Betonárna<select value={plant.id} onChange={e=>setId(e.target.value)}>{plants.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select></label>
     <PlantTransport key={organization+plant.id} organization={organization} plant={plant} permissions={permissions} request={request}/></>:<p>Nemáte dostupnou betonárnu.</p>}
   </section>;
+}
+
+
+function ReturnReview({url,request,revision,zone}:{url:string;request:Request;revision:number;zone:string}){
+  const [kind,setKind]=useState("all");
+  const [page,setPage]=useState(1);
+  const [refresh,setRefresh]=useState(0);
+  const [result,setResult]=useState<{trips:Trip[];has_next:boolean;kind:string;page:number}|null>(null);
+  const [error,setError]=useState("");
+  useEffect(()=>{
+    let stopped=false;setResult(null);setError("");
+    request<{trips:Trip[];has_next:boolean;kind:string;page:number}>(url+"?"+new URLSearchParams({kind,page:String(page)})).then(r=>{if(!stopped)setResult(r);}).catch(e=>{if(!stopped)setError(e instanceof Error?e.message:"Návraty nelze načíst.");});
+    return()=>{stopped=true;};
+  },[url,kind,page,revision,refresh]);
+  const current=result?.kind===kind&&result.page===page?result:null;
+  return <div><p>Přehled vrácených vozidel s kladným rozdílem mezi naloženým a dodaným objemem, bez omezení na vybraný týden. Pouze ke kontrole: žádné automatické vypořádání ani skladový pohyb.</p>
+    <label>Stav měření<select value={kind} onChange={e=>{setKind(e.target.value);setPage(1);}}><option value="all">Všechny</option><option value="missing">Chybí měření</option><option value="measured">Změřeno, čeká na vypořádání</option></select></label>
+    <button type="button" onClick={()=>{setResult(null);setRefresh(n=>n+1);}}>Obnovit přehled</button>
+    {error&&<p role="alert" className="crm-error">{error}</p>}
+    {!current&&!error&&<p>Načítání…</p>}
+    {current&&!current.trips.length&&<p>Na této stránce nejsou žádné záznamy.</p>}
+    {current?.trips.map(t=><details key={t.id}><summary>{t.returned_at?new Date(t.returned_at).toLocaleString("cs-CZ",{timeZone:zone}):"—"} · {t.customer_name} · {t.mixer} · {t.return_observation?"Čeká na vypořádání":"Chybí měření"}</summary><p>Jízda: {t.id} · Objednávka: {t.order_id}</p><p>Naloženo: {fmt(t.loaded_m3)} · Dodáno: {fmt(t.delivered_m3)} · Rozdíl: {fmt(t.delivery_discrepancy_m3)}</p>{t.return_observation?<><p>Změřený návrat: {fmt(t.return_observation.quantity_m3)} · Nevysvětlený rozdíl: {fmt(t.return_observation.unexplained_m3)}</p><p>Doklad: {t.return_observation.reference} · {t.return_observation.author} · {new Date(t.return_observation.created_at).toLocaleString("cs-CZ",{timeZone:zone})} · {t.return_observation.reason}</p></>:<p>Vrácené množství je neznámé; rozdíl není dokladem měření. Záznam měření je dostupný v rozpisu příslušné jízdy.</p>}</details>)}
+    <div className="crm-pages"><button type="button" disabled={page<=1} onClick={()=>setPage(n=>n-1)}>Předchozí</button><span>{page}</span><button type="button" disabled={!current?.has_next} onClick={()=>setPage(n=>n+1)}>Další</button></div>
+  </div>;
 }

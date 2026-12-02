@@ -1,7 +1,7 @@
 """Measured trip return evidence; no allocation, disposition or stock posting."""
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q,F
 from core.models import Organization
 from core.services import require,require_plant_access,_audit
 from catalog.calculation import uuid_value
@@ -49,3 +49,23 @@ def observe(actor,org,plant_id,trip_id,data):
     _audit(org,actor,"transport.trip_return_observed",observation,
         after={"trip_id":str(trip.pk),"quantity_m3":format(quantity,".3f"),"version":trip.version},reason=reason)
     return trip_rows(plant).get(pk=trip.pk)
+
+
+@transaction.atomic
+def review_queue(actor,org,plant_id,kind,page):
+    """Plant-wide unresolved returned-trip discrepancies; never a settlement."""
+    org=Organization.objects.select_for_update().get(pk=org.pk)
+    authorize(actor,org,"transport.view")
+    require(actor,org,"orders.view")
+    plant=require_plant_access(actor,org,plant_id)
+    rows=trip_rows(plant).filter(cancelled=False,returned_at__isnull=False,
+        loaded_m3__isnull=False,delivered_m3__isnull=False,loaded_m3__gt=F("delivered_m3"))
+    if kind=="missing":
+        rows=rows.filter(return_observation__isnull=True)
+    elif kind=="measured":
+        rows=rows.filter(return_observation__isnull=False)
+    elif kind!="all":
+        raise ValidationError("Neplatný filtr návratů.")
+    rows=rows.order_by("-returned_at","id")
+    records=list(rows[(page-1)*50:page*50+1])
+    return plant,records[:50],len(records)>50

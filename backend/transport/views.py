@@ -7,7 +7,7 @@ from decimal import Decimal
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
-from django.views.decorators.http import require_http_methods,require_POST
+from django.views.decorators.http import require_http_methods,require_POST,require_GET
 from core.admin_views import scoped,body,fail
 from core.services import require_plant_access,require
 from orders.models import Order
@@ -144,4 +144,22 @@ def observe_return(request,organization_id,plant_id,trip_id):
         trip=observe(request.user,org,plant_id,trip_id,body(request))
         return JsonResponse(svc.trip_json(trip,ZoneInfo(trip.order.plant.timezone)))
     except (PermissionDenied,ValidationError,IntegrityError,Trip.DoesNotExist) as exc:
+        return failure(exc)
+
+
+@never_cache
+@require_GET
+def return_review(request,organization_id,plant_id):
+    from .returns import review_queue
+    org,error=scoped(request,organization_id)
+    if error is not None:
+        return error
+    try:
+        page=page_number(request)
+        kind=request.GET.get("kind","all")
+        plant,records,has_next=review_queue(request.user,org,plant_id,kind,page)
+        zone=ZoneInfo(plant.timezone)
+        return JsonResponse({"trips":[svc.trip_json(t,zone) for t in records],
+            "kind":kind,"page":page,"has_next":has_next})
+    except (PermissionDenied,ValidationError) as exc:
         return failure(exc)

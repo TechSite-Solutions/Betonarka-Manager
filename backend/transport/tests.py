@@ -390,3 +390,74 @@ class TransportTests(TestCase):
         self.assertEqual(response.status_code,200,response.content)
         self.assertEqual(response.json()["return_observation"]["quantity_m3"],"0.000")
         self.assertEqual(response.json()["return_observation"]["unexplained_m3"],"2.000")
+
+
+    def test_return_review_queue_is_scoped_read_only_and_distinguishes_missing_zero(self):
+        from .models import TripReturnObservation
+        from inventory.models import Movement,ValuationEvent
+        trip=self.returned_trip()
+        queue=self.base+"return-review/"
+        counts=lambda:(TripReturnObservation.objects.count(),Movement.objects.count(),ValuationEvent.objects.count(),AuditEvent.objects.count())
+        self.client.force_login(self.reader)
+        before=counts()
+        response=self.client.get(queue)
+        self.assertEqual(response.status_code,200,response.content)
+        self.assertEqual([x["id"] for x in response.json()["trips"]],[trip["id"]])
+        self.assertIsNone(response.json()["trips"][0]["return_observation"])
+        self.assertEqual(self.client.get(queue,{"kind":"measured"}).json()["trips"],[])
+        self.assertEqual(self.client.get(queue,{"kind":"missing"}).json()["trips"][0]["id"],trip["id"])
+        self.assertEqual(self.client.get(queue,{"page":2}).json()["trips"],[])
+        self.assertEqual(self.client.get(queue,{"kind":"invalid"}).status_code,400)
+        self.assertEqual(self.client.get(queue,{"page":0}).status_code,400)
+        self.assertEqual(self.client.get(self.other_base+"return-review/").status_code,403)
+        self.assertEqual(self.post(queue,{}).status_code,405)
+        self.assertEqual(counts(),before)
+        self.client.force_login(self.outside)
+        self.assertEqual(self.client.get(queue).status_code,404)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.get(self.other_base+"return-review/").json()["trips"],[])
+        data={"version":trip["version"],"quantity_m3":"0","reference":"DEMO-QUEUE","reason":"Measured zero","request_id":str(uuid4()),"confirm_measured":True}
+        response=self.post(self.base+"trips/"+trip["id"]+"/return-observation/",data)
+        self.assertEqual(response.status_code,200,response.content)
+        before=counts()
+        self.client.force_login(self.reader)
+        self.assertEqual(self.client.get(queue,{"kind":"missing"}).json()["trips"],[])
+        result=self.client.get(queue,{"kind":"measured"}).json()["trips"]
+        self.assertEqual(result[0]["return_observation"]["quantity_m3"],"0.000")
+        self.assertEqual(result[0]["return_observation"]["unexplained_m3"],"2.000")
+        self.assertEqual(result[0]["return_observation"]["reconciliation_status"],"pending")
+        self.assertEqual(counts(),before)
+
+    def test_return_observation_duplicate_source_and_queue_excludes_full_delivery(self):
+        from .models import TripReturnObservation
+        trip=self.returned_trip()
+        second=Trip.objects.filter(order=self.orders[0],departed_at__isnull=True).get()
+        for action,when,values in (
+            ("depart","2027-01-05T10:15",{"loaded_m3":"8"}),
+            ("deliver","2027-01-05T11:00",{"delivered_m3":"7"}),
+            ("return","2027-01-05T11:30",{})):
+            response=self.execute({"id":str(second.pk),"version":second.version},action,when,**values)
+            self.assertEqual(response.status_code,200,response.content)
+            second.refresh_from_db()
+        path=self.base+"trips/"+trip["id"]+"/return-observation/"
+        data={"version":trip["version"],"quantity_m3":"1","reference":"DEMO-DUP","reason":"Synthetic measurement","request_id":str(uuid4()),"confirm_measured":True}
+        self.assertEqual(self.post(path,data).status_code,200)
+        other=self.base+"trips/"+str(second.pk)+"/return-observation/"
+        self.assertEqual(self.post(other,{**data,"version":second.version,"request_id":str(uuid4()),"reference":"demo-dup"}).status_code,400)
+        self.assertEqual(self.post(other,{**data,"version":second.version,"reference":"DEMO-OTHER"}).status_code,400)
+        self.assertEqual(TripReturnObservation.objects.count(),1)
+        # Four cubic metres remain unallocated (16 ordered minus 12 delivered = 4).
+        order=self.client.get(self.order_base+str(self.orders[0].pk)+"/").json()
+        third=self.book({**self.payload(start="2027-01-05T12:00",end="2027-01-05T14:00",qty="4"),"order_version":order["version"]})
+        for action,when,values in (
+            ("depart","2027-01-05T12:15",{"loaded_m3":"4"}),
+            ("deliver","2027-01-05T13:00",{"delivered_m3":"4"}),
+            ("return","2027-01-05T13:30",{})):
+            response=self.execute(third,action,when,**values)
+            self.assertEqual(response.status_code,200,response.content)
+            third=response.json()
+        result=self.client.get(self.base+"return-review/").json()["trips"]
+        self.assertEqual([x["id"] for x in result],[str(second.pk),trip["id"]])
+        self.assertNotIn(third["id"],[x["id"] for x in result])
+        set_module(self.owner,self.org,"transport",False,"Synthetic disable")
+        self.assertEqual(self.client.get(self.base+"return-review/").status_code,403)
