@@ -22,6 +22,7 @@ class ProductionJob(models.Model):
     order=models.ForeignKey("orders.Order",on_delete=models.PROTECT,related_name="production_jobs")
     recipe=models.ForeignKey(RecipeRevision,on_delete=models.PROTECT,related_name="jobs")
     quantity_m3=models.DecimalField(max_digits=15,decimal_places=3)
+    produced_m3=models.DecimalField(max_digits=15,decimal_places=3,default=0)
     cancelled=models.BooleanField(default=False)
     version=models.PositiveIntegerField(default=1)
     request_id=models.UUIDField()
@@ -33,6 +34,7 @@ class ProductionJob(models.Model):
         constraints=[
             models.UniqueConstraint(fields=["order","request_id"],name="production_job_request_unique"),
             models.CheckConstraint(condition=models.Q(quantity_m3__gt=0),name="production_job_positive"),
+            models.CheckConstraint(condition=models.Q(produced_m3__gte=0,produced_m3__lte=models.F("quantity_m3")) & (models.Q(cancelled=False)|models.Q(produced_m3=0)),name="production_job_output_valid"),
         ]
 
 class MaterialReservation(models.Model):
@@ -45,3 +47,28 @@ class MaterialReservation(models.Model):
             models.UniqueConstraint(fields=["job","product"],name="production_reservation_unique"),
             models.CheckConstraint(condition=models.Q(quantity__gt=0),name="production_reservation_positive"),
         ]
+
+class ProductionBatch(models.Model):
+    id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    job=models.ForeignKey(ProductionJob,on_delete=models.PROTECT,related_name="batches")
+    plant=models.ForeignKey("core.Plant",on_delete=models.PROTECT,related_name="production_batches")
+    reference=models.CharField(max_length=80)
+    request_id=models.UUIDField()
+    fingerprint=models.CharField(max_length=64)
+    quantity_m3=models.DecimalField(max_digits=15,decimal_places=3)
+    reason=models.CharField(max_length=500)
+    author=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    created_at=models.DateTimeField(auto_now_add=True)
+    class Meta:
+        ordering=["-created_at","id"]
+        constraints=[
+            models.UniqueConstraint(fields=["plant","reference"],name="production_batch_reference_unique"),
+            models.UniqueConstraint(fields=["job","request_id"],name="production_batch_request_unique"),
+            models.CheckConstraint(condition=models.Q(quantity_m3__gt=0),name="production_batch_positive"),
+        ]
+
+class BatchInput(models.Model):
+    batch=models.ForeignKey(ProductionBatch,on_delete=models.PROTECT,related_name="inputs")
+    movement=models.OneToOneField("inventory.Movement",on_delete=models.PROTECT,related_name="production_input")
+    class Meta:
+        ordering=["id"]
