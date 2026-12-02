@@ -249,3 +249,6 @@ This is an emergency development procedure, not a self-service reset. It does no
 - CI evidence updated: green intermediate 4J run 46933039070 on efdbcc801eb6d14926ada367b07c4925ea0be623, before final 4J/4K changes. Current-head CI remains unconfirmed. Compose CI job now validates both configurations and runs independent isolated backend/frontend validation with unique project and always cleanup; source changes require validation, no merge/deploy. Local Docker/Django/PostgreSQL unavailable; see TESTING and PROJECT_STATUS.
 
 - Follow-up standalone execution initially demonstrated that relying on recursion errors did not reject all deep payloads. Explicit decoded depth cap 32 added; repeated isolated parser checks 15/15, with mocked ValidationError. This is limited logic evidence, not the Django suite or release gate.
+
+### V-4K evidence reconciliation
+Completed 4K.2 run 46934534147 at 751b3702a6232c261f451d36684e75fcb750d99e: 109 backend tests in 28.371s OK, migrations/drift/frontend/development Compose config green. Current 4K.3 baseline 75231305f7c1a9372bcc291cb51c60ee79869b5e changes only shared JSON parser, regression, validation tooling and docs relative to it. Standalone transcribed parser 20/20 again; no actual Django/PostgreSQL/Compose current-head run. See TESTING and issue #3. I-01 design prepared, implementation not started.

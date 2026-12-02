@@ -10,8 +10,8 @@ No deadlines or percentage invented. Status: IMPLEMENTED = code exists; VERIFIED
 | F-03 | IMPLEMENTED | Phase 3A–E orders, dispatch, trips, confirmation, route preview | F-02 |
 | F-04 | IMPLEMENTED | Phase 4A–G stock, recipes, reservations, actual batches, one warehouse, purchases, estimate | F-03 |
 | F-05 | IMPLEMENTED | Phase 4H–J inventory valuation, actual material costs and narrow batch void | F-04 |
-| V-4K | BLOCKED | Phase 4K.2 exact-head backend tests + migration drift + frontend build + Compose config and isolated execution; review since 4G, record SHA/results, fix regressions | F-05 |
-| I-01 | PLANNED | Design then implement physical waste/yield loss, returns, partial job closure; distinguish nonphysical void, document reasons, balance quantities/reservations, no duplicate consumption; regression tests | V-4K |
+| V-4K | BLOCKED | Phase 4K.3 exact-head backend tests + migration drift + frontend build + Compose config and isolated execution; review since green 4K.2, record SHA/results, fix regressions | F-05 |
+| I-01 | PLANNED | [Proposed design](I-01-DESIGN.md): I-01A partial job closure, I-01B measured waste, I-01C return/disposition reconciliation; distinguish nonphysical void, document reasons, balance quantities/reservations, no duplicate consumption; regression tests | V-4K |
 | I-02 | PLANNED | Purchase returns/corrections and reconciliation across later movements; accountant-reviewed cost policy, immutable compensating events, unknown cost behavior; prevent duplicate document lines | I-01 |
 | I-03 | PLANNED | Full measured production cost model and order reconciliation; labor, energy, fuel, transport, freight/rebates, overhead, avoid double-counting; compare planned/actual with completeness flags | I-02 |
 | O-01 | PLANNED | Complete ERP planner parity: notes/tasks, read-only/edit, quick rescheduling, address/contact corrections, settings prefill, print; safe legacy JSON import preview/dedup/rollback | V-4K |
@@ -36,3 +36,5 @@ Requirements traced; review current code; backend and Czech UI where applicable;
 **V-4K checkpoint (Phase 4K.3):** malformed JSON and explicit depth cap regression fixes, isolated Compose CI job, refreshed intermediate 4J evidence. Standalone parser check 15/15; not full validation. Do not start I-01 until exact-head gate passes.
 
 V-4K tracker: [issue #3](https://github.com/TechSite-Solutions/Betonarka-Manager/issues/3). 109 backend tests logged OK on earlier SHA despite cancelled workflow, 20/20 isolated parser checks on transcribed 4K.3 code. Exact-head full validation still required; status unchanged BLOCKED.
+
+Latest V-4K checkpoint: fully green 4K.2 run 46934534147 (109/109). Current 4K.3 isolated parser 20/20, integration and isolated Compose still unverified. I-01 design prepared only; implementation remains blocked by V-4K. No promotion.

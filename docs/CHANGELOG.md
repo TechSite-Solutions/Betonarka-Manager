@@ -11,3 +11,5 @@
 Earlier Phase 0–4G: see [ERP-DEVELOPMENT.md](ERP-DEVELOPMENT.md) and Git history. Do not invent version releases; no production release.
 
 2026-12-02 — V-4K validation recovery: reviewed raw CI logs, confirmed 109 older backend tests OK, ran 20 isolated parser scenarios, opened issue #3 and hardened Windows validation provenance (clean checkout/SHA). No gate promotion or new business feature.
+
+2026-12-02 — confirmed green 4K.2 run 46934534147 (109 backend tests), repeated 20/20 standalone parser scenarios, reconciled current status and prepared proposed I-01 design. Documentation only; V-4K remains blocked, no business code added.
