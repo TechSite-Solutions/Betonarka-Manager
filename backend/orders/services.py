@@ -117,6 +117,10 @@ def change_order(actor,org,order_id,data):
     reason=text_field(data,"reason",500,True)
     before=state(order)
     order.scheduled_at=schedule(data["scheduled_local"],order.plant) if "scheduled_local" in data else order.scheduled_at
+    # Bookings must be explicitly released before a schedule/status change.
+    from transport.models import Trip
+    if (order.scheduled_at.isoformat()!=before["scheduled_at"] or status!=order.status) and Trip.objects.filter(order=order,cancelled=False).exists():
+        raise ValidationError("Objednávka má nezrušené rezervace dopravy. Nejprve je zrušte.")
     if status==Order.Status.PLANNED:
         customer=order.calculation.customer
         ids={uuid_value(item["product_id"]) for item in order.calculation.snapshot["lines"]}
