@@ -2,10 +2,11 @@ import {useEffect,useState,type FormEvent} from "react";
 import "./dispatch.css";
 type Request=<T>(url:string,data?:object)=>Promise<T>;
 type Plant={id:string;name:string;timezone?:string};
-type Entry={id:string;version:number;status:string;scheduled_local:string;customer_name:string;customer_code:string;items:{name:string;quantity:string;unit:string;category?:string|null}[];concrete_m3:string;unclassified:boolean};
+type Entry={id:string;version:number;status:string;scheduled_local:string;customer_name:string;customer_code:string;items:{name:string;quantity:string;unit:string;category?:string|null}[];concrete_m3:string;unclassified:boolean;fulfillment:{status:string;delivered_m3:string;ordered_m3:string|null;underallocated:boolean}};
 type Day={date:string;orders:Entry[];planned_m3:string;draft_m3:string;unclassified:number};
 type Week={plant_id:string;plant_name:string;timezone:string;week:string;days:Day[];count:number};
 const dayNames=["Pondělí","Úterý","Středa","Čtvrtek","Pátek","Sobota","Neděle"];
+const fulfillmentLabels:Record<string,string>={confirmed:"Potvrzeno",dispatched:"Na cestě",partial:"Částečně dodáno",delivered:"Beton dodán",complete:"Jízdy ukončeny",unknown:"Neúplný objem"};
 const statuses:Record<string,string>={draft:"Rozpracováno",planned:"Interně naplánováno",cancelled:"Zrušeno"};
 const hours=Array.from({length:16},(_,i)=>String(i+6).padStart(2,"0"));
 const shift=(day:string,n:number)=>{const d=new Date(day+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
@@ -44,7 +45,7 @@ export function WeekBoard({organization,plants,permissions,canCreate,request,rev
     catch(e){setError(e instanceof Error?e.message:"Přesun se nezdařil.");}
     finally{setBusy(false);}
   }
-  function card(o:Entry){return <div className={"dispatch-order "+o.status} key={o.id}><button className="dispatch-open" type="button" disabled={busy} onClick={()=>onOpen(o.id)}><strong>{o.scheduled_local.slice(11)} · {o.customer_name}</strong><small>{o.items.map(x=>x.name+" · "+x.quantity+" "+(x.unit==="m3"?"m³":x.unit)).join("; ")}</small><small>{statuses[o.status]}{o.unclassified?" · Neúplný objem":""}</small></button>{editable(o)&&<button type="button" className="dispatch-move" disabled={busy} onClick={()=>{setMove({entry:o,when:o.scheduled_local,reason:""});setError("");}}>Přesunout</button>}</div>;}
+  function card(o:Entry){return <div className={"dispatch-order "+o.status} key={o.id}><button className="dispatch-open" type="button" disabled={busy} onClick={()=>onOpen(o.id)}><strong>{o.scheduled_local.slice(11)} · {o.customer_name}</strong><small>{o.items.map(x=>x.name+" · "+x.quantity+" "+(x.unit==="m3"?"m³":x.unit)).join("; ")}</small><small>{fulfillmentLabels[o.fulfillment.status]??statuses[o.status]}{o.unclassified?" · Neúplný objem":""}</small>{Number(o.fulfillment.delivered_m3)>0&&<small>Dodáno: {m3(o.fulfillment.delivered_m3)} / {o.fulfillment.ordered_m3===null?"?":m3(o.fulfillment.ordered_m3)}</small>}{o.fulfillment.underallocated&&<small>Chybí rezervace</small>}</button>{editable(o)&&<button type="button" className="dispatch-move" disabled={busy} onClick={()=>{setMove({entry:o,when:o.scheduled_local,reason:""});setError("");}}>Přesunout</button>}</div>;}
   function header(d:Day,i:number){return <div className="dispatch-day-head"><strong>{dayNames[i]} {displayDate(d.date)}</strong><small>Plán: {m3(d.planned_m3)}</small><small>Rozpracováno: {m3(d.draft_m3)}</small>{d.unclassified>0&&<small>Neúplný objem ({d.unclassified})</small>}</div>;}
   function slot(d:Day,h:string){const entries=d.orders.filter(o=>shown(o)&&o.scheduled_local.slice(11,13)===h);return <div key={d.date+h} className="dispatch-cell">{entries.map(card)}{canCreate&&write&&<button type="button" className="dispatch-add" disabled={busy} aria-label={"Nová objednávka "+d.date+" "+h+":00"} onClick={()=>onCreate(plantId,d.date+"T"+h+":00")}>+</button>}</div>;}
   return <section className="dispatch">
