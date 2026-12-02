@@ -47,3 +47,6 @@ AUTH_PASSWORD_VALIDATORS = [
 
 # Separate secret; never commit or rotate without a migration of stored MFA secrets.
 MFA_ENCRYPTION_KEY = os.environ.get("MFA_ENCRYPTION_KEY", "")
+
+# Optional, server-only Mapy.com key. No route result persistence.
+MAPY_API_KEY = os.environ.get("MAPY_API_KEY", "")
