@@ -22,3 +22,5 @@ Unresolved: accounting method approval, return/waste policies, portal identity, 
 
 D-14 (engineering sequencing, 2026-12-02): application evidence may be inherited across documented Git comparison proving identical source, tests, migrations, dependencies, applicable workflow and Compose. Platform helper separately pending. Applied once to green a91fafe before I-01A; cannot apply across new code. Exact new-code CI and review required before next business slice or merge.
 D-15 (proposed limited policy): I-01A partial unconfirmed, undeparted job closure, no automatic order settlement or reopening; block subsequent confirmation until reconciliation. Manager approval needed for operational use.
+
+D-16 (proposed limited policy): one measured concrete waste observation per existing batch before confirmation/departure, no raw-stock or monetary posting, block void and subsequent confirmation pending reconciliation. No inference of usable quantity; real operational use and correction/disposition require approval.

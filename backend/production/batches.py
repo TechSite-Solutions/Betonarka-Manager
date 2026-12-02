@@ -21,7 +21,7 @@ def get_job(plant,job_id):
     return j
 
 def batch_rows(job):
-    return job.batches.select_related("author","void_record__author").prefetch_related("inputs__movement__storage__product")
+    return job.batches.select_related("author","void_record__author","waste_observation__author").prefetch_related("inputs__movement__storage__product")
 
 def serialize(b):
     totals={}
@@ -39,7 +39,8 @@ def serialize(b):
         variances.append({"product_id":i["product_id"],"name":i["name"],"unit":i["unit"],
             "norm":format(planned,".6f"),"actual":fmt(actual),"difference":format(actual-planned,".6f")})
     void=getattr(b,"void_record",None)
-    return {"void":({"id":str(void.pk),"reason":void.reason,"author":void.author.username,"created_at":void.created_at.isoformat()} if void else None),"id":str(b.pk),"reference":b.reference,"quantity_m3":fmt(b.quantity_m3),"reason":b.reason,
+    waste=getattr(b,"waste_observation",None)
+    return {"waste_observation":({"id":str(waste.pk),"quantity_m3":fmt(waste.quantity_m3),"reference":waste.reference,"reason":waste.reason,"author":waste.author.username,"created_at":waste.created_at.isoformat()} if waste else None),"void":({"id":str(void.pk),"reason":void.reason,"author":void.author.username,"created_at":void.created_at.isoformat()} if void else None),"id":str(b.pk),"reference":b.reference,"quantity_m3":fmt(b.quantity_m3),"reason":b.reason,
         "created_at":b.created_at.isoformat(),"author":b.author.username,"inputs":lines,"variances":variances}
 
 @transaction.atomic
@@ -52,7 +53,7 @@ def input_options(actor,org,plant_id,job_id):
     if len(locations)>1000:
         raise ValidationError("Příliš mnoho skladovacích míst.")
     closed=getattr(j,"closure",None) is not None
-    return {"job_id":str(j.pk),"version":j.version,"closed":closed,"remaining_m3":fmt(Decimal("0") if closed else j.quantity_m3-j.produced_m3),
+    return {"job_id":str(j.pk),"version":j.version,"closed":closed,"waste_eligible":not j.cancelled and j.order.status=="planned" and j.order.confirmed_at is None and not j.order.trips.filter(departed_at__isnull=False).exists(),"remaining_m3":fmt(Decimal("0") if closed else j.quantity_m3-j.produced_m3),
         "eligible":not closed and not j.cancelled and j.produced_m3<j.quantity_m3 and j.order.status=="planned",
         "ingredients":j.recipe.ingredients,
         "storages":[{"id":str(s.pk),"product_id":str(s.product_id),"code":s.code,

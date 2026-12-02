@@ -766,3 +766,79 @@ class ProductionTests(TestCase):
         self.assertEqual(self.client.post(url+"close/",data,content_type="application/json").status_code,400)
         self.assertEqual(JobClosure.objects.count(),0)
         self.assertEqual(Movement.objects.count(),before)
+
+    def test_batch_waste_observation_preserves_stock_production_and_cost(self):
+        from .models import BatchWasteObservation,ProductionJob
+        from inventory.models import ValuationEvent
+        from core.models import AuditEvent
+        from orders.models import Order
+        from django.core.exceptions import ValidationError
+        from transport.execution import confirm_order
+        job,url,payload,cement,sand=self.prepare_batch()
+        self.initialize_material_value(self.cement,"8000","4000")
+        self.initialize_material_value(self.sand,"4000","10")
+        batch=self.record_batch(url,payload)
+        self.assertEqual(batch.status_code,201,batch.content)
+        bid=batch.json()["id"]
+        path=url+"batches/"+bid+"/waste/"
+        report_url=self.base+"orders/"+job["order_id"]+"/actual-costs/"
+        report=self.client.get(report_url).json()
+        counts=(Movement.objects.count(),ValuationEvent.objects.count())
+        available=self.availability()
+        data={"version":2,"request_id":str(uuid4()),"quantity_m3":"0.300","reference":"DEMO-WASTE-1","reason":"Measured synthetic waste","confirm_measured":True}
+        response=self.client.post(path,data,content_type="application/json")
+        self.assertEqual(response.status_code,200,response.content)
+        row=response.json()
+        self.assertEqual(row["quantity_m3"],"4.000")
+        self.assertEqual(row["waste_observation"]["quantity_m3"],"0.300")
+        self.assertEqual(self.client.post(path,data,content_type="application/json").json()["waste_observation"]["id"],row["waste_observation"]["id"])
+        self.assertEqual(self.client.post(path,{**data,"quantity_m3":"0.400"},content_type="application/json").status_code,400)
+        self.assertEqual(BatchWasteObservation.objects.count(),1)
+        self.assertEqual(AuditEvent.objects.filter(action="production.batch_waste_observed").count(),1)
+        self.assertEqual((Movement.objects.count(),ValuationEvent.objects.count()),counts)
+        self.assertEqual(self.availability(),available)
+        self.assertEqual(self.client.get(report_url).json(),report)
+        self.assertEqual(ProductionJob.objects.get(pk=job["id"]).produced_m3,4)
+        self.assertEqual(self.client.post(url+"batches/"+bid+"/void/",{"version":3,"reason":"Synthetic","confirm_not_produced":True},content_type="application/json").status_code,400)
+        set_module(self.owner,self.org,"transport",True,"Synthetic enable")
+        order=Order.objects.get(pk=job["order_id"])
+        with self.assertRaisesMessage(ValidationError,"evidovaný odpad"):
+            confirm_order(self.owner,self.org,order.pk,{"version":order.version,"confirmed":True,"reason":"Synthetic"})
+        for mutate in (lambda: BatchWasteObservation.objects.all().update(reason="Rewrite"),lambda: BatchWasteObservation.objects.all().delete()):
+            with self.assertRaises(DatabaseError):
+                with transaction.atomic():
+                    mutate()
+
+    def test_batch_waste_observation_validation_and_scope(self):
+        from .models import BatchWasteObservation
+        from orders.models import Order
+        from django.utils import timezone
+        job,url,payload,cement,sand=self.prepare_batch()
+        batch=self.record_batch(url,payload)
+        self.assertEqual(batch.status_code,201,batch.content)
+        path=url+"batches/"+batch.json()["id"]+"/waste/"
+        data={"version":2,"request_id":str(uuid4()),"quantity_m3":"0.300","reference":"DEMO-WASTE-2","reason":"Measured synthetic waste","confirm_measured":True}
+        before=Movement.objects.count()
+        for change in ({"quantity_m3":"0"},{"quantity_m3":"4.001"},{"quantity_m3":"0.0001"},{"quantity_m3":0.3},{"version":1},{"confirm_measured":False},{"reference":""},{"reference":"ß"*80},{"reason":""}):
+            self.assertEqual(self.client.post(path,{**data,**change},content_type="application/json").status_code,400)
+        self.client.force_login(self.worker)
+        self.assertEqual(self.client.post(path,data,content_type="application/json").status_code,403)
+        self.client.force_login(self.foreign)
+        self.assertEqual(self.client.post(path,data,content_type="application/json").status_code,404)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.post(path.replace(self.base,self.other_base),data,content_type="application/json").status_code,404)
+        c=Client(enforce_csrf_checks=True)
+        c.force_login(self.owner)
+        self.assertEqual(c.post(path,data,content_type="application/json").status_code,403)
+        Order.objects.filter(pk=job["order_id"]).update(confirmed_at=timezone.now(),confirmed_by=self.owner)
+        self.assertEqual(self.client.post(path,data,content_type="application/json").status_code,400)
+        Order.objects.filter(pk=job["order_id"]).update(confirmed_at=None,confirmed_by=None)
+        self.assertEqual(BatchWasteObservation.objects.count(),0)
+        self.assertEqual(Movement.objects.count(),before)
+        recorder=get_user_model().objects.create_user(username="synthetic-waste-recorder")
+        add_member(self.owner,self.org,recorder,permissions=["production.view","production.waste.record","orders.view","inventory.view"],all_plants=False,plant_ids=[str(self.a.pk)])
+        self.client.force_login(recorder)
+        response=self.client.post(path,data,content_type="application/json")
+        self.assertEqual(response.status_code,200,response.content)
+        self.assertEqual(BatchWasteObservation.objects.count(),1)
+        self.assertEqual(Movement.objects.count(),before)

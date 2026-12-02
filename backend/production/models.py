@@ -98,3 +98,18 @@ class JobClosure(models.Model):
         constraints=[
             models.CheckConstraint(condition=models.Q(produced_m3__gt=0,produced_m3__lt=models.F("planned_m3")),name="production_closure_partial"),
         ]
+
+
+class BatchWasteObservation(models.Model):
+    """Measured concrete waste evidence, not a stock or accounting posting."""
+    id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    batch=models.OneToOneField(ProductionBatch,on_delete=models.PROTECT,related_name="waste_observation")
+    request_id=models.UUIDField()
+    expected_version=models.PositiveIntegerField()
+    quantity_m3=models.DecimalField(max_digits=15,decimal_places=3)
+    reference=models.CharField(max_length=80)
+    reason=models.CharField(max_length=500)
+    author=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    created_at=models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints=[models.CheckConstraint(condition=models.Q(quantity_m3__gt=0),name="production_waste_positive")]

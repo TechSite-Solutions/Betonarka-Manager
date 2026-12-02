@@ -145,3 +145,18 @@ def close_partial(request,organization_id,plant_id,job_id):
         return JsonResponse(svc.serialize(svc.close_partial(request.user,org,plant_id,job_id,body(request))))
     except (PermissionDenied,ValidationError,IntegrityError,ProductionJob.DoesNotExist) as exc:
         return failure(exc)
+
+
+@never_cache
+@csrf_protect
+@require_POST
+def observe_waste(request,organization_id,plant_id,job_id,batch_id):
+    from .waste import observe
+    from .batches import serialize
+    org,error=scoped(request,organization_id)
+    if error is not None:
+        return error
+    try:
+        return JsonResponse(serialize(observe(request.user,org,plant_id,job_id,batch_id,body(request))))
+    except (PermissionDenied,ValidationError,IntegrityError,ProductionJob.DoesNotExist,ProductionBatch.DoesNotExist) as exc:
+        return failure(exc)
