@@ -76,3 +76,34 @@ def cancel(request,organization_id,plant_id,job_id):
         return JsonResponse(svc.serialize(svc.cancel(request.user,org,plant_id,job_id,body(request))))
     except (PermissionDenied,ValidationError,IntegrityError,ProductionJob.DoesNotExist) as exc:
         return failure(exc)
+
+@never_cache
+@require_GET
+def batch_options(request,organization_id,plant_id,job_id):
+    from . import batches as batch_svc
+    org,error=scoped(request,organization_id)
+    if error is not None:
+        return error
+    try:
+        return JsonResponse(batch_svc.input_options(request.user,org,plant_id,job_id))
+    except (PermissionDenied,ValidationError,ProductionJob.DoesNotExist) as exc:
+        return failure(exc)
+
+@never_cache
+@csrf_protect
+@require_http_methods(["GET","POST"])
+def batches(request,organization_id,plant_id,job_id):
+    from . import batches as batch_svc
+    org,error=scoped(request,organization_id)
+    if error is not None:
+        return error
+    try:
+        if request.method=="POST":
+            return JsonResponse(batch_svc.serialize(batch_svc.record(request.user,org,plant_id,job_id,body(request))),status=201)
+        plant=svc.access(request.user,org,plant_id)
+        job=batch_svc.get_job(plant,job_id)
+        page=page_number(request)
+        records=list(batch_svc.batch_rows(job)[(page-1)*25:page*25+1])
+        return JsonResponse({"batches":[batch_svc.serialize(b) for b in records[:25]],"has_next":len(records)>25})
+    except (PermissionDenied,ValidationError,IntegrityError,ProductionJob.DoesNotExist) as exc:
+        return failure(exc)
