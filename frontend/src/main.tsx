@@ -11,7 +11,7 @@ type Detail = { enabled_modules:string[]; id: string; name: string; plants: { id
 const roles: Record<string, string> = { owner: "Majitel", deputy: "Zástupce", staff: "Zaměstnanec" };
 const permissionLabels: Record<string, string> = {
   "plants.manage": "Správa betonáren", "members.manage": "Správa členů",
-  "modules.manage": "Správa modulů", "audit.view": "Zobrazení auditu", "crm.view":"Čtení zákazníků", "crm.write":"Úprava zákazníků", "crm.notes":"Interní poznámky zákazníků",
+  "modules.manage": "Správa modulů", "audit.view": "Zobrazení auditu", "crm.view":"Čtení zákazníků", "crm.write":"Úprava zákazníků", "crm.notes":"Interní poznámky zákazníků","crm.terms.view":"Čtení obchodních podmínek","crm.terms.write":"Úprava obchodních podmínek",
 };
 function csrf() {
   return document.cookie.split("; ").find(s => s.startsWith("csrftoken="))?.split("=")[1] ?? "";
