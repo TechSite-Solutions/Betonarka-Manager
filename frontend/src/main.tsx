@@ -5,6 +5,7 @@ import { AccountSecurity } from "./AccountSecurity";
 import { Customers } from "./Customers";
 import { Catalog } from "./Catalog";
 import { PriceCalculation } from "./PriceCalculation";
+import { Orders } from "./Orders";
 
 type Organization = { id: string; name: string; role: string; permissions: string[] };
 type Session = { authenticated: boolean; username?: string; organizations?: Organization[] };
@@ -13,7 +14,7 @@ type Detail = { enabled_modules:string[]; id: string; name: string; plants: { id
 const roles: Record<string, string> = { owner: "Majitel", deputy: "Zástupce", staff: "Zaměstnanec" };
 const permissionLabels: Record<string, string> = {
   "plants.manage": "Správa betonáren", "members.manage": "Správa členů",
-  "modules.manage": "Správa modulů", "audit.view": "Zobrazení auditu", "crm.view":"Čtení zákazníků", "crm.write":"Úprava zákazníků", "crm.notes":"Interní poznámky zákazníků","crm.terms.view":"Čtení obchodních podmínek","crm.terms.write":"Úprava obchodních podmínek", "catalog.view":"Čtení produktů","catalog.write":"Správa produktů","pricing.view":"Čtení cen","pricing.write":"Úprava cen","pricing.calculate":"Kalkulace objednávek","pricing.override":"Ruční úprava kalkulace",
+  "modules.manage": "Správa modulů", "audit.view": "Zobrazení auditu", "crm.view":"Čtení zákazníků", "crm.write":"Úprava zákazníků", "crm.notes":"Interní poznámky zákazníků","crm.terms.view":"Čtení obchodních podmínek","crm.terms.write":"Úprava obchodních podmínek", "catalog.view":"Čtení produktů","catalog.write":"Správa produktů","pricing.view":"Čtení cen","pricing.write":"Úprava cen","pricing.calculate":"Kalkulace objednávek","pricing.override":"Ruční úprava kalkulace","orders.view":"Čtení objednávek","orders.write":"Úprava objednávek","orders.plan":"Interní plánování objednávek",
 };
 function csrf() {
   return document.cookie.split("; ").find(s => s.startsWith("csrftoken="))?.split("=")[1] ?? "";
@@ -133,6 +134,7 @@ function App() {
         {detail && detail.id === selected && detail.enabled_modules.includes("crm") && detail.permissions.includes("crm.view") && <Customers key={selected} organization={selected} permissions={detail.permissions} request={request}/>}
         {detail && detail.id === selected && detail.enabled_modules.includes("catalog") && detail.permissions.includes("catalog.view") && <Catalog key={selected} organization={selected} permissions={detail.permissions} modules={detail.enabled_modules} request={request}/>}
         {detail && detail.id === selected && ["crm","catalog","pricing"].every(m=>detail.enabled_modules.includes(m)) && ["crm.view","crm.terms.view","catalog.view","pricing.view","pricing.calculate"].every(p=>detail.permissions.includes(p)) && <PriceCalculation key={selected} organization={selected} canOverride={detail.permissions.includes("pricing.override")} request={request}/>}
+        {detail && detail.id === selected && detail.enabled_modules.includes("orders") && detail.permissions.includes("orders.view") && <Orders key={selected} organization={selected} plants={detail.plants} permissions={detail.permissions} canCreate={["crm","catalog","pricing"].every(m=>detail.enabled_modules.includes(m)) && ["crm.view","crm.terms.view","catalog.view","pricing.view","pricing.calculate"].every(p=>detail.permissions.includes(p))} request={request}/>}
         {detail && detail.id === selected && member && detail.permissions.some(p=>["plants.manage","members.manage","modules.manage","audit.view"].includes(p)) && <Administration key={selected} id={selected} allowed={detail.permissions} plants={detail.plants} owner={member.role === "owner"} request={request} onChanged={refreshDetail}/>}
       </>}
     <hr/>
