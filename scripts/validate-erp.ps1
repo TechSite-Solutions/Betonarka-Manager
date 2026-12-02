@@ -28,10 +28,20 @@ try {
     Write-Host "=== Compose validation ==="
     Invoke-DockerChecked -Arguments @('compose','--env-file','.env.erp.example','-f','docker-compose.erp.yml','config','--quiet')
     Invoke-DockerChecked -Arguments ($composeArgs + @('config','--quiet'))
-    Write-Host "=== PostgreSQL / Django migration / backend tests ==="
-    Invoke-DockerChecked -Arguments ($composeArgs + @('run','--rm','-T','backend'))
-    Write-Host "=== TypeScript / Vite build ==="
-    Invoke-DockerChecked -Arguments ($composeArgs + @('run','--rm','-T','frontend'))
+    # Keep independent job results visible even if one of them fails.
+    $jobs = @('backend','frontend')
+    foreach ($job in $jobs) {
+        Write-Host "=== $job validation ==="
+        try {
+            Invoke-DockerChecked -Arguments ($composeArgs + @('run','--rm','-T',$job))
+            Write-Host "$job PASSED" -ForegroundColor Green
+        }
+        catch {
+            $failed = $true
+            Write-Warning "$job FAILED"
+            Write-Warning $_.Exception.Message
+        }
+    }
 }
 catch {
     $failed = $true
