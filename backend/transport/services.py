@@ -13,6 +13,7 @@ from crm.services import text_field
 from orders.models import Order
 from orders.services import get_order, schedule
 from .models import Resource, Trip
+from .progress import order_volume, progress, stage
 
 def authorize(actor,org,permission):
     require(actor,org,"transport.view")
@@ -38,7 +39,12 @@ def trip_json(t,zone):
         "mixer":t.mixer.name,"driver":t.driver.name,"pump":t.pump.name if t.pump else None,
         "starts_local":t.starts_at.astimezone(zone).strftime("%Y-%m-%dT%H:%M"),
         "ends_local":t.ends_at.astimezone(zone).strftime("%Y-%m-%dT%H:%M"),
-        "quantity_m3":format(t.quantity_m3,".3f"),"cancelled":t.cancelled,"version":t.version}
+        "quantity_m3":format(t.quantity_m3,".3f"),"cancelled":t.cancelled,"version":t.version,
+        "stage":stage(t),"loaded_m3":None if t.loaded_m3 is None else format(t.loaded_m3,".3f"),
+        "delivered_m3":None if t.delivered_m3 is None else format(t.delivered_m3,".3f"),
+        "departed_at":t.departed_at.isoformat() if t.departed_at else None,
+        "delivered_at":t.delivered_at.isoformat() if t.delivered_at else None,
+        "returned_at":t.returned_at.isoformat() if t.returned_at else None}
 
 def get_resource(plant,pk,kind=None):
     rows=Resource.objects.filter(plant=plant,pk=uuid_value(pk))
@@ -80,7 +86,7 @@ def change_resource(actor,org,plant_id,resource_id,data):
     if type(active) is not bool:
         raise ValidationError("Neplatný stav zdroje.")
     reason=text_field(data,"reason",500,True)
-    if not active and Trip.objects.filter(cancelled=False,order__plant=plant).filter(Q(mixer=r)|Q(driver=r)|Q(pump=r)).exists():
+    if not active and Trip.objects.filter(cancelled=False,returned_at__isnull=True,order__plant=plant).filter(Q(mixer=r)|Q(driver=r)|Q(pump=r)).exists():
         raise ValidationError("Zdroj má nezrušené rezervace. Nejdříve je vyřešte.")
     before=resource_json(r)
     r.name=text_field(data,"name",200,True)
@@ -93,16 +99,6 @@ def change_resource(actor,org,plant_id,resource_id,data):
 
 def trip_rows(plant):
     return Trip.objects.filter(order__plant=plant).select_related("order__calculation","mixer","driver","pump")
-
-def order_volume(order):
-    total=Decimal("0")
-    for line in order.calculation.snapshot["lines"]:
-        if line["unit"]=="m3":
-            if not line.get("category"):
-                raise ValidationError("Starší kalkulace nemá úplné zařazení produktů.")
-            if line["category"]=="concrete":
-                total+=Decimal(line["quantity"])
-    return total
 
 @transaction.atomic
 def create_trip(actor,org,plant_id,data):
@@ -131,9 +127,9 @@ def create_trip(actor,org,plant_id,data):
     conflict=Q(mixer=mixer)|Q(driver=driver)
     if pump:
         conflict|=Q(pump=pump)
-    if active.filter(starts_at__lt=end,ends_at__gt=start).filter(conflict).exists():
+    if active.filter(returned_at__isnull=True,starts_at__lt=end,ends_at__gt=start).filter(conflict).exists():
         raise ValidationError("Autodomíchávač, řidič nebo čerpadlo již má rezervaci v tomto čase.")
-    booked=active.filter(order=order).aggregate(total=Sum("quantity_m3"))["total"] or Decimal("0")
+    booked=Decimal(progress(order)["booked_m3"])
     if booked+qty>order_volume(order):
         raise ValidationError("Součet jízd překračuje objednané množství betonu.")
     t=Trip.objects.create(order=order,mixer=mixer,driver=driver,pump=pump,starts_at=start,ends_at=end,quantity_m3=qty,created_by=actor)
@@ -152,8 +148,8 @@ def cancel_trip(actor,org,plant_id,trip_id,data):
     t=trip_rows(plant).filter(pk=uuid_value(trip_id)).first()
     if t is None:
         raise Trip.DoesNotExist()
-    if type(data.get("version")) is not int or data["version"]!=t.version or t.cancelled:
-        raise ValidationError("Rezervace byla změněna nebo zrušena.")
+    if type(data.get("version")) is not int or data["version"]!=t.version or stage(t)!="reserved":
+        raise ValidationError("Zrušit lze pouze dosud nevypravenou rezervaci.")
     reason=text_field(data,"reason",500,True)
     t.cancelled=True
     t.version+=1
