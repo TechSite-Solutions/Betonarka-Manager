@@ -572,16 +572,25 @@ class OrderTests(TestCase):
         order=self.create()
         other=self.create(self.b)
         url=self.url+order["id"]+"/repeat-suggestions/"
+        from django.core.exceptions import ValidationError
         user=get_user_model().objects.create_user(username="synthetic-repeat-editor")
-        add_member(self.owner,self.org,user,permissions=["orders.view","orders.write","crm.view","crm.terms.view","catalog.view","pricing.view","pricing.calculate"],all_plants=False,plant_ids=[str(self.a.pk)])
+        grants=["orders.view","orders.write","crm.view","crm.terms.view","catalog.view","pricing.view","pricing.calculate"]
+        # CRM and pricing grants are organization-wide, not plant-scoped.
+        # Reject the invalid combination explicitly; use a legitimate all-plant editor.
+        with self.assertRaises(ValidationError):
+            add_member(self.owner,self.org,user,permissions=grants,all_plants=False,plant_ids=[str(self.a.pk)])
+        add_member(self.owner,self.org,user,permissions=grants,all_plants=True)
+        other_url=self.url+other["id"]+"/repeat-suggestions/"
         before=(Order.objects.count(),Calculation.objects.count(),AuditEvent.objects.count())
         self.client.force_login(self.reader)
         self.assertEqual(self.client.get(url).status_code,403)
         self.client.force_login(self.staff)
         self.assertEqual(self.client.get(url).status_code,403)
+        self.assertEqual(self.client.get(other_url).status_code,403)
         self.client.force_login(user)
         self.assertEqual(self.client.get(url).status_code,200)
-        self.assertEqual(self.client.get(self.url+other["id"]+"/repeat-suggestions/").status_code,404)
+        self.assertEqual(self.client.get(other_url).status_code,200)
+        self.assertEqual(self.client.get(self.url+str(uuid4())+"/repeat-suggestions/").status_code,404)
         self.assertEqual(self.post({},url).status_code,405)
         self.client.force_login(self.other_owner)
         self.assertEqual(self.client.get(url).status_code,404)
