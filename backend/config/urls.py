@@ -17,6 +17,7 @@ from crm import views as crm_views, commercial
 from catalog import views as catalog_views, calculation
 from orders import views as order_views, calendar as dispatch_calendar
 from transport import views as transport_views, routing
+from inventory import views as inventory_views
 
 urlpatterns = [
     path("api/v1/health/", health),
@@ -59,4 +60,7 @@ urlpatterns = [
     path("api/v1/organizations/<uuid:organization_id>/transport/<uuid:plant_id>/trips/", transport_views.trips),
     path("api/v1/organizations/<uuid:organization_id>/transport/<uuid:plant_id>/trips/<uuid:trip_id>/execute/", transport_views.execute),
     path("api/v1/organizations/<uuid:organization_id>/transport/<uuid:plant_id>/trips/<uuid:trip_id>/cancel/", transport_views.cancel),
+    path("api/v1/organizations/<uuid:organization_id>/inventory/<uuid:plant_id>/products/", inventory_views.products),
+    path("api/v1/organizations/<uuid:organization_id>/inventory/<uuid:plant_id>/storages/", inventory_views.storages),
+    path("api/v1/organizations/<uuid:organization_id>/inventory/<uuid:plant_id>/storages/<uuid:storage_id>/movements/", inventory_views.movements),
 ]
