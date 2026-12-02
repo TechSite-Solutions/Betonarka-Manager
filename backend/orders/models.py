@@ -24,3 +24,30 @@ class Order(models.Model):
         ordering = ["scheduled_at","id"]
         constraints = [models.CheckConstraint(condition=models.Q(confirmed_at__isnull=True,confirmed_by__isnull=True)|models.Q(confirmed_at__isnull=False,confirmed_by__isnull=False,status="planned"),name="orders_confirmation_valid")]
         indexes = [models.Index(fields=["organization","plant","scheduled_at"],name="orders_org_plant_time_idx")]
+
+
+class PlannerItem(models.Model):
+    """Plant-local internal notes and tasks, independent of order confirmation."""
+    id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    plant=models.ForeignKey("core.Plant",on_delete=models.PROTECT,related_name="planner_items")
+    day=models.DateField()
+    kind=models.CharField(max_length=8)
+    priority=models.CharField(max_length=12)
+    text=models.CharField(max_length=1000)
+    closed=models.BooleanField(default=False)
+    version=models.PositiveIntegerField(default=1)
+    request_id=models.UUIDField()
+    creation_fingerprint=models.CharField(max_length=64)
+    author=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name="created_planner_items")
+    updated_by=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name="updated_planner_items")
+    created_at=models.DateTimeField(auto_now_add=True)
+    updated_at=models.DateTimeField(auto_now=True)
+    class Meta:
+        ordering=["day","closed","-priority","id"]
+        constraints=[
+            models.CheckConstraint(condition=models.Q(kind__in=["note","task"]),name="orders_planner_item_kind"),
+            models.CheckConstraint(condition=models.Q(priority__in=["normal","reminder","urgent"]),name="orders_planner_item_priority"),
+            models.CheckConstraint(condition=models.Q(version__gte=1),name="orders_planner_item_version"),
+            models.UniqueConstraint(fields=["plant","request_id"],name="orders_planner_item_request"),
+        ]
+        indexes=[models.Index(fields=["plant","day"],name="orders_planner_plant_day_idx")]

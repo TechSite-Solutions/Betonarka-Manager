@@ -1,5 +1,6 @@
 import {useEffect,useState,type FormEvent} from "react";
 import "./dispatch.css";
+import {PlannerNotes} from "./PlannerNotes";
 type Request=<T>(url:string,data?:object)=>Promise<T>;
 type Plant={id:string;name:string;timezone?:string};
 type Entry={id:string;version:number;status:string;scheduled_local:string;customer_name:string;customer_code:string;items:{name:string;quantity:string;unit:string;category?:string|null}[];concrete_m3:string;unclassified:boolean;confirmed_at:string|null;fulfillment:{status:string;delivered_m3:string;ordered_m3:string|null;underallocated:boolean}};
@@ -65,7 +66,7 @@ export function WeekBoard({organization,plants,permissions,canCreate,request,rev
       <div className="dispatch-scroll"><div className="dispatch-layout"><div className="dispatch-weekdays"><div className="dispatch-time">Čas</div>{data.days.slice(0,5).map((d,i)=><div key={d.date}>{header(d,i)}</div>)}
       {hours.map(h=><div className="dispatch-hour-row" key={h}><div className="dispatch-time">{h}:00</div>{data.days.slice(0,5).map(d=>slot(d,h))}</div>)}
       <div className="dispatch-hour-row"><div className="dispatch-time">Mimo<br/>06–21 h</div>{data.days.slice(0,5).map(d=><div key={d.date} className="dispatch-cell">{d.orders.filter(o=>shown(o)&&!hours.includes(o.scheduled_local.slice(11,13))).map(card)}</div>)}</div></div>
-      <aside className="dispatch-weekend">{data.days.slice(5).map((d,i)=><section key={d.date}>{header(d,i+5)}{d.orders.filter(shown).map(card)}{canCreate&&write&&<button disabled={busy} onClick={()=>onCreate(plantId,d.date+"T06:00")}>+ Objednávka</button>}</section>)}<section className="dispatch-note"><strong>MĚSÍC</strong><p>{new Date(week+"T12:00:00Z").toLocaleDateString("cs-CZ",{month:"long",year:"numeric",timeZone:"UTC"})}</p><small>Úkoly, NEZAPOMEŇ a VELMI DŮLEŽITÉ z původního plánovače zatím nejsou propojeny.</small></section></aside>
-      </div></div></>:!error?<p role="status">Načítání týdne…</p>:null}
+      <aside className="dispatch-weekend">{data.days.slice(5).map((d,i)=><section key={d.date}>{header(d,i+5)}{d.orders.filter(shown).map(card)}{canCreate&&write&&<button disabled={busy} onClick={()=>onCreate(plantId,d.date+"T06:00")}>+ Objednávka</button>}</section>)}<section className="dispatch-note"><strong>MĚSÍC</strong><p>{new Date(week+"T12:00:00Z").toLocaleDateString("cs-CZ",{month:"long",year:"numeric",timeZone:"UTC"})}</p><small>Interní poznámky a úkoly jsou v samostatném přehledu týdne.</small></section></aside>
+      </div></div>{permissions.includes("orders.planner_notes.view")&&<PlannerNotes key={organization+plantId+week} url={base+"dispatch/"+plantId+"/planner-items/"} week={week} canWrite={permissions.includes("orders.planner_notes.write")} request={request}/>}</>:!error?<p role="status">Načítání týdne…</p>:null}
   </section>;
 }

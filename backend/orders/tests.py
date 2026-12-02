@@ -179,3 +179,91 @@ class OrderTests(TestCase):
         day=self.week().json()["days"][1]
         self.assertEqual(day["draft_m3"],"2.500")
         self.assertEqual(day["unclassified"],1)
+
+
+    def test_planner_items_create_edit_close_reopen_and_audit(self):
+        from .models import PlannerItem
+        set_module(self.owner,self.org,"dispatch",True,"Enable dispatch")
+        self.client.force_login(self.owner)
+        order=self.create()
+        url=f"/api/v1/organizations/{self.org.pk}/dispatch/{self.a.pk}/planner-items/"
+        data={"day":"2027-01-05","kind":"task","priority":"urgent","text":"Synthetic task",
+            "request_id":str(uuid4())}
+        response=self.post(data,url)
+        self.assertEqual(response.status_code,201,response.content)
+        row=response.json()
+        self.assertEqual(row["version"],1)
+        self.assertFalse(row["closed"])
+        item_url=url+row["id"]+"/"
+        self.assertEqual(self.post(data,url).status_code,200)
+        self.assertEqual(self.post({**data,"text":"Different"},url).status_code,400)
+        note={**data,"kind":"note","priority":"reminder","text":"Synthetic reminder","request_id":str(uuid4())}
+        self.assertEqual(self.post(note,url).status_code,201)
+        self.assertEqual(self.post({**note,"day":"2027-01-11","request_id":str(uuid4())},url).status_code,201)
+        week=self.client.get(url,{"week":"2027-01-04"}).json()
+        self.assertEqual([x["priority"] for x in week["items"]],["urgent","reminder"])
+        self.assertEqual(self.client.get(url,{"week":"2027-01-04","page":2}).json()["items"],[])
+        edit={"action":"edit","version":1,"day":"2027-01-06","priority":"normal","text":"Changed synthetic task","reason":"Synthetic correction"}
+        response=self.post(edit,item_url)
+        self.assertEqual(response.status_code,200,response.content)
+        self.assertEqual(response.json()["text"],edit["text"])
+        self.assertEqual(self.post(edit,item_url).status_code,400)
+        self.assertEqual(self.post({"action":"close","version":2,"reason":"Done"},item_url).status_code,200)
+        self.assertEqual(self.post({**edit,"version":3,"text":"Closed item"},item_url).status_code,400)
+        response=self.post({"action":"reopen","version":3,"reason":"Follow-up"},item_url)
+        self.assertEqual(response.status_code,200,response.content)
+        self.assertFalse(response.json()["closed"])
+        self.assertEqual(response.json()["version"],4)
+        self.assertEqual(self.post(data,url).json()["version"],4)
+        history=self.client.get(item_url).json()["history"]
+        self.assertEqual([x["action"] for x in history],["planner_item.reopened","planner_item.closed","planner_item.changed","planner_item.created"])
+        self.assertTrue(history[2]["after"]["text_changed"])
+        for event in history:
+            self.assertNotIn("text",event["after"])
+            self.assertNotIn("text",event["before"])
+        self.assertEqual(PlannerItem.objects.count(),3)
+        self.assertEqual(self.client.delete(item_url).status_code,405)
+        self.assertEqual(self.client.get(self.url+order["id"]+"/").json(),order)
+
+    def test_planner_items_permissions_scope_validation_and_read_only(self):
+        from .models import PlannerItem
+        set_module(self.owner,self.org,"dispatch",True,"Enable dispatch")
+        url=f"/api/v1/organizations/{self.org.pk}/dispatch/{self.a.pk}/planner-items/"
+        other=url.replace(str(self.a.pk),str(self.b.pk))
+        data={"day":"2027-01-05","kind":"note","priority":"normal","text":"Synthetic note","request_id":str(uuid4())}
+        self.client.force_login(self.owner)
+        for changes in ({"day":"2027-02-30"},{"day":"2200-01-01"},{"priority":"invalid"},{"kind":"invalid"},{"text":" "},{"text":"x"*1001}):
+            self.assertEqual(self.post({**data,**changes},url).status_code,400,changes)
+        self.assertEqual(self.client.get(url,{"week":"2027-01-05"}).status_code,400)
+        self.assertEqual(self.client.get(url,{"week":"2027-01-04","page":0}).status_code,400)
+        c=Client(enforce_csrf_checks=True)
+        c.force_login(self.owner)
+        self.assertEqual(self.post(data,url,c).status_code,403)
+        self.assertEqual(PlannerItem.objects.count(),0)
+        User=get_user_model()
+        reader=User.objects.create_user(username="synthetic-planner-note-reader")
+        writer=User.objects.create_user(username="synthetic-planner-note-writer")
+        grants=["orders.view","orders.planner_notes.view"]
+        add_member(self.owner,self.org,reader,permissions=grants,all_plants=False,plant_ids=[str(self.a.pk)])
+        add_member(self.owner,self.org,writer,permissions=grants+["orders.planner_notes.write"],all_plants=False,plant_ids=[str(self.a.pk)])
+        self.client.force_login(writer)
+        response=self.post(data,url)
+        self.assertEqual(response.status_code,201,response.content)
+        item_url=url+response.json()["id"]+"/"
+        before=AuditEvent.objects.count()
+        self.client.force_login(reader)
+        self.assertEqual(self.client.get(url,{"week":"2027-01-04"}).status_code,200)
+        self.assertEqual(self.client.get(item_url).status_code,200)
+        self.assertEqual(self.post(data,url).status_code,403)
+        self.assertEqual(self.post({"version":1,"action":"close","reason":"Forbidden"},item_url).status_code,403)
+        self.assertEqual(self.client.get(other,{"week":"2027-01-04"}).status_code,403)
+        self.client.force_login(self.staff)
+        self.assertEqual(self.client.get(url,{"week":"2027-01-04"}).status_code,403)
+        self.client.force_login(self.other_owner)
+        self.assertEqual(self.client.get(item_url).status_code,404)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.get(item_url.replace(str(self.a.pk),str(self.b.pk))).status_code,404)
+        self.assertEqual(AuditEvent.objects.count(),before)
+        set_module(self.owner,self.org,"dispatch",False,"Disable dispatch")
+        self.assertEqual(self.client.get(url,{"week":"2027-01-04"}).status_code,403)
+        self.assertEqual(PlannerItem.objects.count(),1)

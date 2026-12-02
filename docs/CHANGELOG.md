@@ -49,3 +49,5 @@ Next: verify corrected I-03B-read full backend 133 tests, migration checks, fron
 2026-12-02 — I-03B corrected full CI 133/133 twice; added hypothetical planned-volume allocation preview, exact-cent conservation, Czech UI and two regression methods. Exact new-code CI pending.
 
 2026-12-02 — I-03C.1 full CI 135/135 twice; added pending shared expense evidence by plant/period, bidirectional direct/shared duplicate guard, Czech UI, migration and two regression methods. Exact new-code CI pending.
+
+2026-12-02 — I-03C.2 full CI 137/137 twice; began independent O-01 planner parity with versioned weekly notes/tasks, three priorities, scoped permissions and history; migration and two tests pending exact new-code CI.
