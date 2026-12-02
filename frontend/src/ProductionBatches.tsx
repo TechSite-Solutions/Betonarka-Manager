@@ -25,7 +25,7 @@ export function ProductionBatches({base,jobId,canRecord,request,onChanged}:{base
   function begin(){
     if(!opts)return;
     const inputs:Record<string,Input>={};
-    for(const i of opts.ingredients){const candidates=opts.storages.filter(s=>s.product_id===i.product_id&&s.balance!==null);inputs[i.product_id]={storage_id:candidates.length===1?candidates[0].id:"",quantity:""};}
+    for(const i of opts.ingredients){const candidates=opts.storages.filter(s=>s.product_id===i.product_id);inputs[i.product_id]={storage_id:candidates.length===1&&candidates[0].balance!==null?candidates[0].id:"",quantity:""};}
     setDraft({reference:"",quantity_m3:"",reason:"",request_id:crypto.randomUUID(),inputs});
     setError("");
   }
