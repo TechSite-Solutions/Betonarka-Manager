@@ -13,7 +13,7 @@ Baseline: 2026-12-02, ERP source commit `751b3702a6232c261f451d36684e75fcb750d99
 ## Start a session
 - Fetch remote and inspect actual branch HEAD, working tree, draft PR #2, CI for exact SHA and recent commits. Never reset a dirty tree or overwrite other work. Use feature/erp-foundation; main and gh-pages are protected by project policy. If docs lag behind evidence, update them before relying on them.
 - Current first task V-4K: reproduce/verify backend, PostgreSQL migrations, frontend build and Compose at current HEAD. Use isolated Windows script in TESTING.md. Do not equate older CI with current validation. If no runner/Docker, record BLOCKED and exact commands needed; do not mark passed.
-- Review changes since last observed green efdbcc801eb6d14926ada367b07c4925ea0be623 (intermediate 4J; see TESTING.md). Fix reproducible defects, add regression tests, then rerun the gates. No new business module until V-4K passes.
+- Review changes since last observed green a61e9f2b0099958e0fd55e4f1ff6872c05a239d0 (intermediate 4J; see TESTING.md). Fix reproducible defects, add regression tests, then rerun the gates. No new business module until V-4K passes.
 - After gate, select one bounded roadmap task. Inspect related code and existing tests before edits. Implement backend services/migrations and Czech UI, permission checks, error paths, audit and data integrity together as applicable.
 - Record evidence (SHA, command, status, limitations), changed files, migration/rollback notes and next task in PROJECT_STATUS, ROADMAP, TESTING and development log. Update requirements/decisions/API/database if affected. Do not report unobserved tests as passed.
 
