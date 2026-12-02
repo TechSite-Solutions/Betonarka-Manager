@@ -16,6 +16,9 @@ from catalog.views import page_number
 from catalog.calculation import uuid_value
 from .models import Resource,Trip
 from . import services as svc
+from . import execution
+from .progress import progress
+from orders.services import detail
 
 def failure(exc):
     if isinstance(exc,(Order.DoesNotExist,Resource.DoesNotExist,Trip.DoesNotExist)):
@@ -74,13 +77,7 @@ def trips(request,organization_id,plant_id):
             if order.plant_id!=plant.pk:
                 raise Order.DoesNotExist()
             rows=rows.filter(order=order)
-            booked=rows.filter(cancelled=False).aggregate(total=Sum("quantity_m3"))["total"] or Decimal("0")
-            try:
-                volume=svc.order_volume(order)
-            except ValidationError:
-                volume=None
-            totals={"ordered_m3":str(volume) if volume is not None else None,"booked_m3":str(booked),
-                "remaining_m3":str(volume-booked) if volume is not None else None}
+            totals=progress(order)
         else:
             try:
                 start=date.fromisoformat(request.GET.get("day",""))
@@ -107,4 +104,29 @@ def cancel(request,organization_id,plant_id,trip_id):
         t=svc.cancel_trip(request.user,org,str(plant_id),str(trip_id),body(request))
         return JsonResponse(svc.trip_json(t,ZoneInfo(t.order.plant.timezone)))
     except (PermissionDenied,ValidationError,IntegrityError,Trip.DoesNotExist) as exc:
+        return failure(exc)
+
+@never_cache
+@csrf_protect
+@require_POST
+def execute(request,organization_id,plant_id,trip_id):
+    org,error=scoped(request,organization_id)
+    if error is not None:
+        return error
+    try:
+        t=execution.execute(request.user,org,str(plant_id),str(trip_id),body(request))
+        return JsonResponse(svc.trip_json(t,ZoneInfo(t.order.plant.timezone)))
+    except (PermissionDenied,ValidationError,IntegrityError,Trip.DoesNotExist) as exc:
+        return failure(exc)
+
+@never_cache
+@csrf_protect
+@require_POST
+def confirmation(request,organization_id,order_id):
+    org,error=scoped(request,organization_id)
+    if error is not None:
+        return error
+    try:
+        return JsonResponse(detail(execution.confirm_order(request.user,org,order_id,body(request))))
+    except (PermissionDenied,ValidationError,IntegrityError,Order.DoesNotExist) as exc:
         return failure(exc)
