@@ -35,7 +35,13 @@ def resource_json(r):
         "boom_m":str(r.boom_m) if r.boom_m is not None else None,"active":r.active,"version":r.version}
 
 def trip_json(t,zone):
-    return {"id":str(t.pk),"order_id":str(t.order_id),"customer_name":t.order.calculation.snapshot["customer_name"],
+    observation=getattr(t,"return_observation",None)
+    discrepancy=None if t.loaded_m3 is None or t.delivered_m3 is None else t.loaded_m3-t.delivered_m3
+    return {"delivery_discrepancy_m3":None if discrepancy is None else format(discrepancy,".3f"),
+        "return_observation":({"id":str(observation.pk),"quantity_m3":format(observation.quantity_m3,".3f"),
+            "unexplained_m3":format(observation.discrepancy_m3-observation.quantity_m3,".3f"),"reference":observation.reference,
+            "reason":observation.reason,"author":observation.author.username,"created_at":observation.created_at.isoformat(),
+            "reconciliation_status":"pending"} if observation else None),"id":str(t.pk),"order_id":str(t.order_id),"customer_name":t.order.calculation.snapshot["customer_name"],
         "mixer":t.mixer.name,"driver":t.driver.name,"pump":t.pump.name if t.pump else None,
         "starts_local":t.starts_at.astimezone(zone).strftime("%Y-%m-%dT%H:%M"),
         "ends_local":t.ends_at.astimezone(zone).strftime("%Y-%m-%dT%H:%M"),
@@ -98,7 +104,7 @@ def change_resource(actor,org,plant_id,resource_id,data):
     return r
 
 def trip_rows(plant):
-    return Trip.objects.filter(order__plant=plant).select_related("order__calculation","mixer","driver","pump")
+    return Trip.objects.filter(order__plant=plant).select_related("order__calculation","mixer","driver","pump","return_observation__author")
 
 @transaction.atomic
 def create_trip(actor,org,plant_id,data):

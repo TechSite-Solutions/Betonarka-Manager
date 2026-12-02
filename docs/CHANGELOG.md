@@ -29,3 +29,5 @@ Earlier Phase 0–4G: see [ERP-DEVELOPMENT.md](ERP-DEVELOPMENT.md) and Git histo
 2026-12-02 — I-01B.2a workflow 46953542091 observed in progress, frontend job successful; read-only raw loss reconciliation design prepared. No new executable code or gate promotion.
 
 2026-12-02 — I-01B.2a green 119 tests twice; implemented read-only raw loss ledger review, two regression methods, no stock posting. Exact new-code CI pending.
+
+2026-12-02 — 121/121 twice verified for raw-loss ledger review; I-01C.1 measured return observation added with Czech UI, permission, additive migration and two new tests pending.

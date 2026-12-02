@@ -52,3 +52,21 @@ class Trip(models.Model):
             models.CheckConstraint(condition=Q(delivered_at__isnull=True,delivered_m3__isnull=True)|Q(delivered_at__isnull=False,delivered_m3__isnull=False,departed_at__isnull=False,delivered_at__gte=F("departed_at"),delivered_m3__gte=0,delivered_m3__lte=F("loaded_m3")),name="transport_delivery_valid"),
             models.CheckConstraint(condition=Q(returned_at__isnull=True)|Q(delivered_at__isnull=False,returned_at__gte=F("delivered_at")),name="transport_return_valid"),
         ]
+
+
+class TripReturnObservation(models.Model):
+    """Measured return evidence only; never restores raw material stock."""
+    id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    trip=models.OneToOneField(Trip,on_delete=models.PROTECT,related_name="return_observation")
+    request_id=models.UUIDField()
+    expected_version=models.PositiveIntegerField()
+    quantity_m3=models.DecimalField(max_digits=7,decimal_places=3)
+    discrepancy_m3=models.DecimalField(max_digits=7,decimal_places=3)
+    reference=models.CharField(max_length=80)
+    reason=models.CharField(max_length=500)
+    author=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    created_at=models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints=[
+            models.CheckConstraint(condition=Q(discrepancy_m3__gt=0,quantity_m3__gte=0,quantity_m3__lte=F("discrepancy_m3")),name="transport_return_observation_range"),
+        ]

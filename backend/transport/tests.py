@@ -316,3 +316,77 @@ class TransportTests(TestCase):
             c=Client(enforce_csrf_checks=True)
             c.force_login(self.staff)
             self.assertEqual(self.post(url,payload,c).status_code,403)
+
+    def returned_trip(self):
+        self.client.force_login(self.owner)
+        trip=self.book()
+        self.book(self.payload(start="2027-01-05T10:00",end="2027-01-05T12:00"))
+        self.assertEqual(self.confirm().status_code,200)
+        for action,when,values in (
+            ("depart","2027-01-05T08:30",{"loaded_m3":"7"}),
+            ("deliver","2027-01-05T09:00",{"delivered_m3":"5"}),
+            ("return","2027-01-05T09:30",{})):
+            response=self.execute(trip,action,when,**values)
+            self.assertEqual(response.status_code,200,response.content)
+            trip=response.json()
+        return trip
+
+    def test_return_observation_preserves_delivery_and_inventory(self):
+        from .models import TripReturnObservation
+        from django.db import DatabaseError,transaction
+        from inventory.models import Movement,ValuationEvent
+        from production.models import ProductionBatch
+        trip=self.returned_trip()
+        self.assertEqual(trip["delivery_discrepancy_m3"],"2.000")
+        self.assertIsNone(trip["return_observation"])
+        order_url=self.order_base+str(self.orders[0].pk)+"/"
+        progress=self.client.get(order_url).json()["fulfillment"]
+        counts=(Movement.objects.count(),ValuationEvent.objects.count(),ProductionBatch.objects.count())
+        path=self.base+"trips/"+trip["id"]+"/return-observation/"
+        data={"version":trip["version"],"quantity_m3":"1.800","reference":"DEMO-RETURN-1","reason":"Measured synthetic return","request_id":str(uuid4()),"confirm_measured":True}
+        response=self.post(path,data)
+        self.assertEqual(response.status_code,200,response.content)
+        row=response.json()
+        self.assertEqual(row["return_observation"]["quantity_m3"],"1.800")
+        self.assertEqual(row["return_observation"]["unexplained_m3"],"0.200")
+        self.assertEqual(row["return_observation"]["reconciliation_status"],"pending")
+        self.assertEqual(row["delivered_m3"],"5.000")
+        self.assertEqual(row["stage"],"returned")
+        self.assertEqual(row["version"],trip["version"]+1)
+        self.assertEqual(self.post(path,data).json()["return_observation"]["id"],row["return_observation"]["id"])
+        self.assertEqual(self.post(path,{**data,"quantity_m3":"1.700"}).status_code,400)
+        self.assertEqual(TripReturnObservation.objects.count(),1)
+        self.assertEqual(AuditEvent.objects.filter(action="transport.trip_return_observed").count(),1)
+        self.assertEqual(self.client.get(order_url).json()["fulfillment"],progress)
+        self.assertEqual((Movement.objects.count(),ValuationEvent.objects.count(),ProductionBatch.objects.count()),counts)
+        for mutate in (lambda:TripReturnObservation.objects.all().update(reason="Rewrite"),lambda:TripReturnObservation.objects.all().delete()):
+            with self.assertRaises(DatabaseError):
+                with transaction.atomic():
+                    mutate()
+
+    def test_return_observation_validation_scope_and_measured_zero(self):
+        from .models import TripReturnObservation
+        trip=self.returned_trip()
+        path=self.base+"trips/"+trip["id"]+"/return-observation/"
+        data={"version":trip["version"],"quantity_m3":"0","reference":"DEMO-RETURN-2","reason":"Measured zero return","request_id":str(uuid4()),"confirm_measured":True}
+        for change in ({"quantity_m3":"2.001"},{"quantity_m3":"-1"},{"quantity_m3":"0.0001"},{"quantity_m3":0},{"reference":"ß"*80},{"reference":""},{"reason":""},{"version":1},{"confirm_measured":False}):
+            self.assertEqual(self.post(path,{**data,**change}).status_code,400)
+        self.client.force_login(self.reader)
+        self.assertEqual(self.post(path,data).status_code,403)
+        self.client.force_login(self.outside)
+        self.assertEqual(self.post(path,data).status_code,404)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.post(path.replace(self.base,self.other_base),data).status_code,404)
+        c=Client(enforce_csrf_checks=True)
+        c.force_login(self.owner)
+        self.assertEqual(self.post(path,data,c).status_code,403)
+        reserved=Trip.objects.filter(order=self.orders[0],departed_at__isnull=True).get()
+        self.assertEqual(self.post(self.base+"trips/"+str(reserved.pk)+"/return-observation/",{**data,"version":reserved.version}).status_code,400)
+        self.assertEqual(TripReturnObservation.objects.count(),0)
+        recorder=get_user_model().objects.create_user(username="synthetic-return-recorder")
+        add_member(self.owner,self.org,recorder,permissions=["orders.view","transport.view","transport.return.record"],all_plants=False,plant_ids=[str(self.a.pk)])
+        self.client.force_login(recorder)
+        response=self.post(path,data)
+        self.assertEqual(response.status_code,200,response.content)
+        self.assertEqual(response.json()["return_observation"]["quantity_m3"],"0.000")
+        self.assertEqual(response.json()["return_observation"]["unexplained_m3"],"2.000")

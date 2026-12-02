@@ -28,3 +28,5 @@ D-16 (proposed limited policy): one measured concrete waste observation per exis
 D-17 (proposed limited policy): raw material loss measurement registry only; pending reconciliation, not an inventory issue. No inference from book balance; no automatic cost, cross-source match, correction or disposal. Posting requires traceable nonduplicate stock issue and agreed policy; synthetic development only.
 
 D-18 (engineering design): read-only raw loss ledger review of exact storage only; same-quantity indicator never proof or automatic settlement. Persistent link, posting, reversal and source policies remain unapproved.
+
+D-17 (proposed limited policy): one measured return observation after trip return with positive loaded/delivered discrepancy; explicitly measured zero allowed, no assumed return. For measurement greater than discrepancy, separate reconciliation required. Never restore mixed concrete into raw stock. No automatic disposition, settlement, batch/SKU allocation or financial posting; real use requires policy approval.

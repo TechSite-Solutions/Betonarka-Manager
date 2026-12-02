@@ -130,3 +130,18 @@ def confirmation(request,organization_id,order_id):
         return JsonResponse(detail(execution.confirm_order(request.user,org,order_id,body(request))))
     except (PermissionDenied,ValidationError,IntegrityError,Order.DoesNotExist) as exc:
         return failure(exc)
+
+
+@never_cache
+@csrf_protect
+@require_POST
+def observe_return(request,organization_id,plant_id,trip_id):
+    from .returns import observe
+    org,error=scoped(request,organization_id)
+    if error is not None:
+        return error
+    try:
+        trip=observe(request.user,org,plant_id,trip_id,body(request))
+        return JsonResponse(svc.trip_json(trip,ZoneInfo(trip.order.plant.timezone)))
+    except (PermissionDenied,ValidationError,IntegrityError,Trip.DoesNotExist) as exc:
+        return failure(exc)
