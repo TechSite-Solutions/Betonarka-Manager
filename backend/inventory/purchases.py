@@ -103,7 +103,7 @@ def receive(actor,org,plant_id,data):
     if Movement.objects.filter(storage=storage,request_id=movement_id).exists():
         raise ValidationError("Identifikátor skladového pohybu je již použit.")
     m=post_movement(actor,org,plant.pk,storage.pk,{"kind":"receipt","quantity":format(qty,".3f"),
-        "sequence":seq,"request_id":str(movement_id),"reason":"Nákupní příjem"})
+        "sequence":seq,"request_id":str(movement_id),"reason":"Nákupní příjem"},purchase_net=total)
     r=PurchaseReceipt.objects.create(supplier=s,movement=m,document=document,line_reference=line,
         unit_price=price,net_total=total,supplier_snapshot={"name":s.name,"ico":s.ico},
         fingerprint=fingerprint,request_id=request_id,author=actor)
