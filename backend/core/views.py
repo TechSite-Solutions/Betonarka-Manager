@@ -72,6 +72,6 @@ def organization_detail(request, organization_id):
     if org is None or membership_for(request.user, org) is None:
         return JsonResponse({"error": "Nenalezeno."}, status=404)
     return JsonResponse({"id": str(org.pk), "name": org.name,
-        "plants": [{"id": str(p.pk), "name": p.name} for p in visible_plants(request.user, org).order_by("name")],
+        "plants": [{"id": str(p.pk), "name": p.name, "timezone":p.timezone} for p in visible_plants(request.user, org).order_by("name")],
         "enabled_modules": list(ModuleState.objects.filter(organization=org, enabled=True).order_by("key").values_list("key",flat=True)),
         "permissions": [p for p in sorted(PERMISSIONS) if has_permission(request.user, org, p)]})
