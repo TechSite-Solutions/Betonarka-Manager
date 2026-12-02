@@ -2,7 +2,7 @@
 import hashlib
 import json
 import re
-from decimal import Decimal,ROUND_HALF_UP
+from decimal import Decimal,ROUND_HALF_UP,localcontext
 from uuid import uuid5
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -50,6 +50,16 @@ def save_supplier(actor,org,plant_id,data,supplier_id=None):
     _audit(org,actor,action,s,after={"plant_id":str(plant.pk),"version":s.version,"active":s.active},reason=reason)
     return s
 
+def net_line_total(quantity,unit_price):
+    # A 15-digit quantity and a 15-digit unit price can exceed Decimal's
+    # default working precision. Round exactly once, at the currency scale.
+    with localcontext() as ctx:
+        ctx.prec=50
+        total=(quantity*unit_price).quantize(Decimal(".01"),rounding=ROUND_HALF_UP)
+    if total>=Decimal("10000000000000000000000"):
+        raise ValidationError("Cena překračuje povolený rozsah.")
+    return total
+
 def receipt_rows(plant):
     return PurchaseReceipt.objects.filter(supplier__plant=plant,movement__storage__plant=plant).select_related("movement__storage__product","supplier","author")
 
@@ -77,6 +87,8 @@ def receive(actor,org,plant_id,data):
     storage=get_storage(plant,uuid_value(data.get("storage_id")))
     document=text_field(data,"document",100,True).upper()
     line=text_field(data,"line_reference",40,True).upper()
+    if len(document)>100 or len(line)>40:
+        raise ValidationError("Označení dokladu nebo položky je příliš dlouhé.")
     request_id=uuid_value(data.get("request_id"))
     seq=data.get("sequence")
     if type(seq) is not int or seq<0:
@@ -86,9 +98,7 @@ def receive(actor,org,plant_id,data):
     if not isinstance(price,str) or not re.fullmatch(r"[0-9]{1,11}(?:\.[0-9]{1,4})?",price):
         raise ValidationError("Neplatná nákupní cena bez DPH.")
     price=Decimal(price)
-    total=(qty*price).quantize(Decimal(".01"),rounding=ROUND_HALF_UP)
-    if total>=Decimal("10000000000000000000000"):
-        raise ValidationError("Cena překračuje povolený rozsah.")
+    total=net_line_total(qty,price)
     fingerprint=hashlib.sha256(json.dumps([str(storage.pk),document,line,seq,format(qty,".3f"),format(price,".4f")],ensure_ascii=False).encode()).hexdigest()
     existing=receipt_rows(plant).filter(supplier=s,request_id=request_id).first()
     if existing:
