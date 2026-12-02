@@ -423,3 +423,60 @@ class OrderTests(TestCase):
         set_module(self.owner,self.org,"dispatch",False,"Disable dispatch")
         self.client.force_login(self.reader)
         self.assertEqual(self.client.get(url,params).status_code,403)
+
+
+    def test_print_plan_modes_filter_escaping_and_no_mutation(self):
+        set_module(self.owner,self.org,"dispatch",True,"Enable dispatch")
+        self.client.force_login(self.owner)
+        planned=self.create()
+        cancelled=self.create()
+        self.assertEqual(self.post({"version":1,"status":"planned","reason":"Plan"},self.url+planned["id"]+"/").status_code,200)
+        self.assertEqual(self.post({"version":1,"status":"cancelled","reason":"Cancel"},self.url+cancelled["id"]+"/").status_code,200)
+        # Synthetic special characters in a saved calculation must render as text.
+        from crm.models import Customer
+        Customer.objects.filter(pk=self.customer.pk).update(name="<script>alert(1)</script>")
+        self.create()
+        url=f"/api/v1/organizations/{self.org.pk}/dispatch/print/"
+        before=(Order.objects.count(),AuditEvent.objects.count())
+        params={"plant":str(self.a.pk),"view":"day","date":"2027-01-05","status":"active"}
+        response=self.client.get(url,params)
+        self.assertEqual(response.status_code,200,response.content)
+        self.assertIn("text/html",response["Content-Type"])
+        self.assertIn("no-store",response["Cache-Control"])
+        self.assertIn("default-src 'none'",response["Content-Security-Policy"])
+        self.assertContains(response,"&lt;script&gt;alert(1)&lt;/script&gt;")
+        self.assertNotContains(response,"<script>")
+        self.assertContains(response,"08:30",count=2)
+        self.assertNotContains(response,self.site.address)
+        self.assertNotContains(response,self.contact.phone)
+        self.assertNotContains(response,planned["id"])
+        self.assertContains(response,"Objednávky dle filtru: 2")
+        week=self.client.get(url,{**params,"view":"week","date":"2027-01-04","status":"all"})
+        self.assertContains(week,"08:30",count=3)
+        month=self.client.get(url,{**params,"view":"month","date":"2027-01-01"})
+        self.assertContains(month,"Měsíční plán")
+        self.assertNotContains(month,planned["customer_name"])
+        self.assertNotContains(month,"08:30")
+        self.assertEqual((Order.objects.count(),AuditEvent.objects.count()),before)
+
+    def test_print_plan_scope_and_validation(self):
+        set_module(self.owner,self.org,"dispatch",True,"Enable dispatch")
+        self.create()
+        self.create(self.b)
+        url=f"/api/v1/organizations/{self.org.pk}/dispatch/print/"
+        params={"plant":str(self.a.pk),"view":"day","date":"2027-01-05","status":"active"}
+        self.client.force_login(self.reader)
+        before=AuditEvent.objects.count()
+        self.assertContains(self.client.get(url,params),"08:30",count=1)
+        self.assertEqual(self.client.get(url,{**params,"status":"invalid"}).status_code,400)
+        self.assertEqual(self.client.get(url,{**params,"date":"2027-02-30"}).status_code,400)
+        self.assertEqual(self.client.get(url,{**params,"plant":str(self.b.pk)}).status_code,403)
+        self.assertEqual(self.post(params,url).status_code,405)
+        self.client.force_login(self.other_owner)
+        self.assertEqual(self.client.get(url,params).status_code,404)
+        self.client.logout()
+        self.assertEqual(self.client.get(url,params).status_code,401)
+        self.assertEqual(AuditEvent.objects.count(),before)
+        set_module(self.owner,self.org,"dispatch",False,"Disable dispatch")
+        self.client.force_login(self.reader)
+        self.assertEqual(self.client.get(url,params).status_code,403)

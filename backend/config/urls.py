@@ -15,7 +15,7 @@ def health(request):
 from core import views, admin_views, invitation_views, account_views
 from crm import views as crm_views, commercial
 from catalog import views as catalog_views, calculation
-from orders import views as order_views, calendar as dispatch_calendar, planner_views
+from orders import views as order_views, calendar as dispatch_calendar, planner_views, print_plan
 from transport import views as transport_views, routing
 from inventory import views as inventory_views, purchase_views, valuation_views
 from production import views as production_views, job_views, raw_waste_views
@@ -53,6 +53,7 @@ urlpatterns = [
     path("api/v1/organizations/<uuid:organization_id>/calculations/<uuid:calculation_id>/", calculation.calculation_detail),
     path("api/v1/organizations/<uuid:organization_id>/dispatch/week/", dispatch_calendar.calendar),
     path("api/v1/organizations/<uuid:organization_id>/dispatch/calendar/", dispatch_calendar.period_calendar),
+    path("api/v1/organizations/<uuid:organization_id>/dispatch/print/", print_plan.print_calendar),
     path("api/v1/organizations/<uuid:organization_id>/dispatch/<uuid:plant_id>/planner-items/", planner_views.items),
     path("api/v1/organizations/<uuid:organization_id>/dispatch/<uuid:plant_id>/planner-items/<uuid:item_id>/", planner_views.item),
     path("api/v1/organizations/<uuid:organization_id>/orders/", order_views.orders),
