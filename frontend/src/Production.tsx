@@ -1,6 +1,7 @@
 import {useEffect,useState,type FormEvent} from "react";
 import "./customers.css";
 import "./inventory.css";
+import {ProductionJobs} from "./ProductionJobs";
 type Request=<T>(url:string,data?:object)=>Promise<T>;
 type Plant={id:string;name:string;timezone?:string};
 type Product={id:string;name:string;sku:string;unit:string};
@@ -79,6 +80,7 @@ function PlantProduction({organization,plant,permissions,modules,request}:{organ
     finally{setBusy(false);}
   }
   return <><div className="crm-layout"><aside className="crm-directory"><h3>Receptury betonu</h3><Picker base={base} kind="output" request={request} disabled={busy} onSelect={setProduct}/></aside><article className="crm-card">{product?<RecipeEditor key={product.id} base={base} product={product} manage={manage} request={request} onChanged={()=>setResult(null)}/>:<p>Vyberte beton z katalogu.</p>}</article></div>
+    {["orders.view","inventory.view"].every(p=>permissions.includes(p))&&["orders","inventory"].every(m=>modules.includes(m))&&<ProductionJobs base={base} organization={organization} plantId={plant.id} canPlan={plan} request={request}/>}
     {plan&&<section className="crm-notes inventory"><h3>Plán potřeby materiálu</h3>
       <p>Hrubá potřeba všech interně naplánovaných objednávek v období podle aktuálních receptur. Nejde o zbývající výrobu, rezervaci ani výdej; již dodané objednávky mohou být zahrnuty.</p>
       <form className="crm-form" onSubmit={calculate}><label>Od data<input type="date" required min="1900-01-01" max="2199-12-31" disabled={busy} value={day} onChange={e=>{setDay(e.target.value);setResult(null);}}/></label><label>Počet dní<input type="number" required min="1" max="31" step="1" disabled={busy} value={days} onChange={e=>{setDays(e.target.value);setResult(null);}}/></label><button disabled={busy}>Vypočítat potřebu</button></form>
