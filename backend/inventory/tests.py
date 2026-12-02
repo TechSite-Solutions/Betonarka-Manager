@@ -168,3 +168,65 @@ class InventoryTests(TestCase):
         self.assertIsNone(row["free_capacity"])
         set_module(self.owner,self.org,"inventory",False,"Disable")
         self.assertEqual(self.client.get(self.base+"overview/").status_code,403)
+
+    def purchase_fixture(self):
+        s=self.storage()
+        path=self.base+"storages/"+s["id"]+"/movements/"
+        self.assertEqual(self.move(path,"count",0,"10").status_code,201)
+        r=self.post(self.base+"suppliers/",{"name":"Synthetic supplier","ico":"12345678","contact":"Synthetic contact"})
+        self.assertEqual(r.status_code,201,r.content)
+        supplier=r.json()
+        return s,supplier,path,{"supplier_id":supplier["id"],"storage_id":s["id"],"sequence":1,
+            "document":"DL-DEMO-1","line_reference":"1","quantity":"12.345","unit_price":"100.1250",
+            "request_id":str(uuid4())}
+
+    def test_purchase_receipt_exact_and_idempotent(self):
+        from .models import PurchaseReceipt
+        s,supplier,path,payload=self.purchase_fixture()
+        url=self.base+"receipts/"
+        r=self.post(url,payload)
+        self.assertEqual(r.status_code,201,r.content)
+        row=r.json()
+        self.assertEqual(row["net_total"],"1236.04")
+        self.assertEqual(row["quantity"],"12.345")
+        self.assertEqual(row["unit_price"],"100.1250")
+        self.assertEqual(self.post(url,payload).json()["id"],row["id"])
+        self.assertEqual(self.post(url,{**payload,"unit_price":"101"}).status_code,400)
+        self.assertEqual(self.post(url,{**payload,"request_id":str(uuid4()),"sequence":2}).status_code,400)
+        self.assertEqual(self.client.get(path).json()["storage"]["balance"],"22.345")
+        self.assertEqual(Movement.objects.count(),2)
+        self.assertEqual(PurchaseReceipt.objects.count(),1)
+        self.assertEqual(self.move(path,"reversal",2,reverses=row["movement_id"]).status_code,400)
+        self.assertEqual(self.post(self.base+"suppliers/"+supplier["id"]+"/",
+            {"name":"Changed synthetic supplier","ico":"12345678","contact":"","active":False,"version":1,"reason":"Archive"}).status_code,200)
+        saved=self.client.get(url).json()["receipts"][0]
+        self.assertEqual(saved["supplier"]["name"],"Synthetic supplier")
+        self.assertEqual(self.post(url,{**payload,"document":"DL-DEMO-2","request_id":str(uuid4()),"sequence":2}).status_code,400)
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                PurchaseReceipt.objects.filter(pk=row["id"]).update(unit_price=1)
+
+    def test_purchase_permission_scope_and_validation(self):
+        from .models import PurchaseReceipt
+        s,supplier,path,payload=self.purchase_fixture()
+        url=self.base+"receipts/"
+        self.client.force_login(self.worker)
+        self.assertEqual(self.client.get(url).status_code,403)
+        self.assertEqual(self.client.get(self.base+"suppliers/").status_code,403)
+        self.assertEqual(self.post(url,payload).status_code,403)
+        reader=get_user_model().objects.create_user(username="purchase-reader")
+        add_member(self.owner,self.org,reader,permissions=["inventory.view","inventory.purchase.view"],all_plants=False,plant_ids=[str(self.a.pk)])
+        self.client.force_login(reader)
+        self.assertEqual(self.client.get(url).status_code,200)
+        self.assertEqual(self.client.get(self.other_base+"receipts/").status_code,403)
+        self.assertEqual(self.post(url,payload).status_code,403)
+        self.client.force_login(self.owner)
+        for changes in [{"sequence":0},{"quantity":"0"},{"unit_price":"-1"},{"unit_price":"1.00001"},{"unit_price":100},{"supplier_id":str(uuid4())}]:
+            self.assertIn(self.post(url,{**payload,**changes}).status_code,[400,404])
+        foreign=self.storage(self.other_base)
+        self.assertEqual(self.post(url,{**payload,"storage_id":foreign["id"]}).status_code,404)
+        self.assertEqual(PurchaseReceipt.objects.count(),0)
+        self.assertEqual(Movement.objects.count(),1)
+        c=Client(enforce_csrf_checks=True)
+        c.force_login(self.owner)
+        self.assertEqual(self.post(url,payload,c).status_code,403)
