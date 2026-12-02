@@ -125,6 +125,9 @@ def change_order(actor,org,order_id,data):
     from transport.models import Trip
     if (order.scheduled_at.isoformat()!=before["scheduled_at"] or status!=order.status) and Trip.objects.filter(order=order,cancelled=False).exists():
         raise ValidationError("Objednávka má nezrušené rezervace dopravy. Nejprve je zrušte.")
+    from production.models import ProductionJob
+    if (order.scheduled_at.isoformat()!=before["scheduled_at"] or status!=order.status) and ProductionJob.objects.filter(order=order,cancelled=False).exists():
+        raise ValidationError("Objednávka má aktivní výrobní úkoly. Nejprve uvolněte rezervace materiálu.")
     if status==Order.Status.PLANNED:
         customer=order.calculation.customer
         ids={uuid_value(item["product_id"]) for item in order.calculation.snapshot["lines"]}
