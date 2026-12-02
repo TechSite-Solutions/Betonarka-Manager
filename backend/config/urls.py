@@ -13,7 +13,7 @@ def health(request):
     return JsonResponse({"status": "ok"})
 
 from core import views, admin_views, invitation_views, account_views
-from crm import views as crm_views
+from crm import views as crm_views, commercial
 
 urlpatterns = [
     path("api/v1/health/", health),
@@ -38,5 +38,6 @@ urlpatterns = [
     path("api/v1/organizations/<uuid:organization_id>/customers/", crm_views.customers),
     path("api/v1/organizations/<uuid:organization_id>/customers/<uuid:customer_id>/", crm_views.detail),
     path("api/v1/organizations/<uuid:organization_id>/customers/<uuid:customer_id>/notes/", crm_views.notes),
+    path("api/v1/organizations/<uuid:organization_id>/customers/<uuid:customer_id>/terms/", commercial.terms),
     path("api/v1/organizations/<uuid:organization_id>/customers/<uuid:customer_id>/<str:kind>/", crm_views.child),
 ]
