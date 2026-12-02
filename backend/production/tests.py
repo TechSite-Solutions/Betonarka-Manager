@@ -250,3 +250,87 @@ class ProductionTests(TestCase):
         self.assertEqual(self.client.post(self.base+"jobs/"+job["id"]+"/cancel/",{"version":2,"reason":"Stale"},content_type="application/json").status_code,400)
         self.assertEqual(self.client.post(self.base+"jobs/"+job["id"]+"/cancel/",{"version":1,"reason":"Release"},content_type="application/json").status_code,200)
         self.assertEqual(self.client.post(url,payload,content_type="application/json").status_code,200)
+
+    def prepare_batch(self):
+        self.client.force_login(self.owner)
+        recipe=self.recipe().json()
+        cement=self.stock(self.cement,"4000")
+        sand=self.stock(self.sand,"10")
+        order=self.order(self.c25,"10")
+        result=self.reserve_job(self.job_payload(order,recipe))
+        self.assertEqual(result.status_code,201,result.content)
+        job=result.json()
+        url=self.base+"jobs/"+job["id"]+"/"
+        payload={"reference":"DEMO-BATCH-1","quantity_m3":"4","reason":"Measured synthetic production",
+            "version":1,"request_id":str(uuid4()),"inputs":[
+            {"storage_id":str(cement.pk),"quantity":"1250","sequence":1},
+            {"storage_id":str(sand.pk),"quantity":"2.900","sequence":1}]}
+        return job,url,payload,cement,sand
+
+    def record_batch(self,url,payload):
+        return self.client.post(url+"batches/",payload,content_type="application/json")
+
+    def test_partial_and_complete_batch_with_stock_and_variance(self):
+        from .models import ProductionBatch,BatchInput,ProductionJob
+        job,url,payload,cement,sand=self.prepare_batch()
+        self.assertEqual(self.client.get(url+"batch-options/").json()["remaining_m3"],"10.000")
+        before=Movement.objects.count()
+        response=self.record_batch(url,payload)
+        self.assertEqual(response.status_code,201,response.content)
+        b=response.json()
+        self.assertEqual(b["quantity_m3"],"4.000")
+        variance={v["product_id"]:v for v in b["variances"]}
+        self.assertEqual(variance[str(self.cement.pk)]["difference"],"50.000000")
+        self.assertEqual(variance[str(self.sand.pk)]["difference"],"-0.100000")
+        self.assertEqual(self.record_batch(url,payload).json()["id"],b["id"])
+        self.assertEqual(Movement.objects.count(),before+2)
+        row=self.availability()["DEMO-CEMENT"]
+        self.assertEqual(row["known_stock"],"2750.000")
+        self.assertEqual(row["reserved"],"1800.000")
+        self.assertEqual(row["available"],"950.000")
+        self.assertEqual(self.client.get(url+"batch-options/").json()["remaining_m3"],"6.000")
+        self.assertEqual(self.client.post(url+"cancel/",{"version":2,"reason":"Cancel"},content_type="application/json").status_code,400)
+        self.assertEqual(self.record_batch(url,{**payload,"request_id":str(uuid4()),"version":2}).status_code,400)
+        movement=BatchInput.objects.filter(batch_id=b["id"],movement__storage=cement).get().movement
+        from django.core.exceptions import ValidationError
+        with self.assertRaises(ValidationError):
+            post_movement(self.owner,self.org,self.a.pk,cement.pk,{"kind":"reversal","sequence":2,
+                "reverses":str(movement.pk),"request_id":str(uuid4()),"reason":"Standalone reversal"})
+        payload2={**payload,"reference":"DEMO-BATCH-2","quantity_m3":"6","version":2,"request_id":str(uuid4()),
+            "inputs":[{"storage_id":str(cement.pk),"quantity":"1750","sequence":2},
+                      {"storage_id":str(sand.pk),"quantity":"4.6","sequence":2}]}
+        r=self.record_batch(url,payload2)
+        self.assertEqual(r.status_code,201,r.content)
+        row=self.availability()["DEMO-CEMENT"]
+        self.assertEqual(row["known_stock"],"1000.000")
+        self.assertEqual(row["reserved"],"0.000")
+        self.assertEqual(ProductionJob.objects.get(pk=job["id"]).produced_m3,10)
+        self.assertEqual(len(self.client.get(url+"batches/").json()["batches"]),2)
+        self.assertEqual(self.client.get(self.base+"jobs/?active=1").json()["jobs"],[])
+        self.assertEqual(ProductionBatch.objects.count(),2)
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                ProductionBatch.objects.filter(pk=b["id"]).update(quantity_m3=2)
+
+    def test_batch_atomic_validation_and_permissions(self):
+        from .models import ProductionBatch,ProductionJob
+        job,url,payload,cement,sand=self.prepare_batch()
+        before=Movement.objects.count()
+        invalid={**payload,"inputs":[payload["inputs"][0],{**payload["inputs"][1],"quantity":"11"}]}
+        self.assertEqual(self.record_batch(url,invalid).status_code,400)
+        self.assertEqual(self.record_batch(url,{**payload,"inputs":payload["inputs"][:1]}).status_code,400)
+        self.assertEqual(self.record_batch(url,{**payload,"quantity_m3":"10.001"}).status_code,400)
+        self.assertEqual(self.record_batch(url,{**payload,"version":2}).status_code,400)
+        foreign=self.stock(self.cement,"5000",plant=self.b)
+        self.assertEqual(self.record_batch(url,{**payload,"inputs":[{**payload["inputs"][0],"storage_id":str(foreign.pk)},payload["inputs"][1]]}).status_code,400)
+        self.assertEqual(ProductionBatch.objects.count(),0)
+        self.assertEqual(ProductionJob.objects.get(pk=job["id"]).produced_m3,0)
+        self.assertEqual(Movement.objects.count(),before+1)
+        self.client.force_login(self.worker)
+        self.assertEqual(self.record_batch(url,payload).status_code,403)
+        self.assertEqual(self.client.get(url.replace(self.base,self.other_base)+"batches/").status_code,403)
+        self.client.force_login(self.foreign)
+        self.assertEqual(self.record_batch(url,payload).status_code,404)
+        c=Client(enforce_csrf_checks=True)
+        c.force_login(self.owner)
+        self.assertEqual(c.post(url+"batches/",payload,content_type="application/json").status_code,403)
