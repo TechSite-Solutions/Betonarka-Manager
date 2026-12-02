@@ -111,3 +111,71 @@ class OrderTests(TestCase):
         set_module(self.owner,self.org,"orders",False,"Disable")
         self.assertEqual(self.client.get(self.url).status_code,403)
         self.assertEqual(Order.objects.count(),1)
+
+    def week(self,plant=None,week="2027-01-04"):
+        url=f"/api/v1/organizations/{self.org.pk}/dispatch/week/"
+        return self.client.get(url,{"plant":str((plant or self.a).pk),"week":week})
+
+    def test_calendar_volumes_scope_and_status(self):
+        set_module(self.owner,self.org,"dispatch",True,"Enable dispatch")
+        a=self.create()
+        b=self.create()
+        c=self.create()
+        self.create(self.b)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.post({"version":1,"status":"planned","reason":"Plan"},self.url+a["id"]+"/").status_code,200)
+        self.assertEqual(self.post({"version":1,"status":"cancelled","reason":"Cancel"},self.url+c["id"]+"/").status_code,200)
+        self.client.force_login(self.staff)
+        response=self.week()
+        self.assertEqual(response.status_code,200,response.content)
+        data=response.json()
+        self.assertEqual(len(data["days"]),7)
+        self.assertEqual(data["count"],3)
+        day=data["days"][1]
+        self.assertEqual(day["date"],"2027-01-05")
+        self.assertEqual(day["planned_m3"],"2.500")
+        self.assertEqual(day["draft_m3"],"2.500")
+        self.assertEqual(day["unclassified"],0)
+        self.assertEqual({o["id"] for o in day["orders"]},{a["id"],b["id"],c["id"]})
+        self.assertEqual(self.week(self.b).status_code,403)
+        self.assertEqual(self.week(self.c).status_code,403)
+        self.assertEqual(self.week(week="2027-01-05").status_code,400)
+        set_module(self.owner,self.org,"dispatch",False,"Disable dispatch")
+        self.assertEqual(self.week().status_code,403)
+        self.assertEqual(self.client.get(self.url).status_code,200)
+
+    def test_calendar_local_week_boundaries_dst(self):
+        set_module(self.owner,self.org,"dispatch",True,"Enable dispatch")
+        self.client.force_login(self.owner)
+        for when in ["2027-03-21T23:59","2027-03-22T00:00","2027-03-28T23:59","2027-03-29T00:00"]:
+            r=self.post({**self.payload(),"scheduled_local":when})
+            self.assertEqual(r.status_code,201,r.content)
+        response=self.week(week="2027-03-22")
+        self.assertEqual(response.status_code,200,response.content)
+        result=response.json()
+        self.assertEqual(result["count"],2)
+        self.assertEqual(result["days"][0]["orders"][0]["scheduled_local"],"2027-03-22T00:00")
+        self.assertEqual(result["days"][6]["orders"][0]["scheduled_local"],"2027-03-28T23:59")
+
+    def test_calendar_excludes_nonconcrete_and_marks_legacy_snapshot(self):
+        from catalog.models import Calculation
+        from catalog.calculation import fingerprint
+        set_module(self.owner,self.org,"dispatch",True,"Enable dispatch")
+        self.client.force_login(self.owner)
+        pump=create_product(self.owner,self.org,{"sku":"DEMO-PUMP","name":"Demo pumping","category":"pump","unit":"m3"})
+        revise_price(self.owner,self.org,pump.pk,None,{"version":0,"unit_price":"100","reason":"Test"})
+        values={**self.calc_data,"lines":[*self.calc_data["lines"],{"product_id":str(pump.pk),"quantity":"2.5"}]}
+        preview=process(self.owner,self.org,values)
+        saved=process(self.owner,self.org,{**values,"action":"save","fingerprint":preview["fingerprint"],"request_id":str(uuid4())})
+        r=self.post({**self.payload(),"calculation_id":saved["id"]})
+        self.assertEqual(r.status_code,201,r.content)
+        snapshot=preview["snapshot"]
+        for line in snapshot["lines"]:
+            line.pop("category",None)
+        legacy=Calculation.objects.create(organization=self.org,customer=self.customer,author=self.owner,
+            request_id=uuid4(),fingerprint=fingerprint(snapshot),snapshot=snapshot)
+        r=self.post({**self.payload(),"calculation_id":str(legacy.pk)})
+        self.assertEqual(r.status_code,201,r.content)
+        day=self.week().json()["days"][1]
+        self.assertEqual(day["draft_m3"],"2.500")
+        self.assertEqual(day["unclassified"],1)
