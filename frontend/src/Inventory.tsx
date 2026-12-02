@@ -59,7 +59,7 @@ function PlantInventory({organization,plant,permissions,request}:{organization:s
   async function create(e:FormEvent){
     e.preventDefault();if(!product)return;
     setBusy(true);setError("");setNotice("");
-    try{const s=await request<Storage>(base+"storages/",{...storage,product_id:product.id,capacity:storage.capacity||null});setMaterial(product.id);select(s.id);setRevision(n=>n+1);setNotice("Materiál / místo bylo přidáno do skladu betonárny. Proveďte počáteční inventuru.");}
+    try{const s=await request<Storage>(base+"storages/",{...storage,product_id:product.id,capacity:storage.capacity||null});setFilter(product.sku);setPage(1);setMaterial(product.id);select(s.id);setRevision(n=>n+1);setNotice("Materiál / místo bylo přidáno do skladu betonárny. Proveďte počáteční inventuru.");}
     catch(e){setError(e instanceof Error?e.message:"Místo nelze uložit.");}
     finally{setBusy(false);}
   }
