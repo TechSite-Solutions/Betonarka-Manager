@@ -25,6 +25,7 @@ def supplier_fields(data):
 @transaction.atomic
 def save_supplier(actor,org,plant_id,data,supplier_id=None):
     org=Organization.objects.select_for_update().get(pk=org.pk)
+    authorize(actor,org,"inventory.purchase.view")
     authorize(actor,org,"inventory.purchase.manage")
     plant=require_plant_access(actor,org,plant_id)
     values=supplier_fields(data)
@@ -65,6 +66,7 @@ def receipt_json(r):
 @transaction.atomic
 def receive(actor,org,plant_id,data):
     org=Organization.objects.select_for_update().get(pk=org.pk)
+    authorize(actor,org,"inventory.purchase.view")
     authorize(actor,org,"inventory.purchase.manage")
     authorize(actor,org,"inventory.move")
     plant=require_plant_access(actor,org,plant_id)
