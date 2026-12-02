@@ -86,3 +86,18 @@ def receipt_review(request,organization_id,plant_id,receipt_id):
         return JsonResponse(svc.receipt_review(request.user,org,plant_id,receipt_id,page_number(request)))
     except (PermissionDenied,ValidationError,PurchaseReceipt.DoesNotExist,Storage.DoesNotExist) as exc:
         return failure(exc)
+
+
+@never_cache
+@csrf_protect
+@require_http_methods(["GET","POST"])
+def correction_evidence(request,organization_id,plant_id,receipt_id):
+    from .purchase_corrections import evidence,serialize
+    org,error=scoped(request,organization_id)
+    if error is not None:
+        return error
+    try:
+        row,created=evidence(request.user,org,plant_id,receipt_id,body(request) if request.method=="POST" else None)
+        return JsonResponse({"evidence":serialize(row)},status=201 if created else 200)
+    except (PermissionDenied,ValidationError,IntegrityError,PurchaseReceipt.DoesNotExist) as exc:
+        return failure(exc)

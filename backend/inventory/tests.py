@@ -430,3 +430,80 @@ class InventoryTests(TestCase):
         self.assertEqual(self.client.get(url.replace(self.base,self.other_base)).status_code,404)
         set_module(self.owner,self.org,"inventory",False,"Synthetic disable")
         self.assertEqual(self.client.get(url).status_code,403)
+
+
+    def test_purchase_correction_evidence_types_and_no_posting(self):
+        from .models import PurchaseReceipt,PurchaseCorrectionEvidence,ValuationEvent
+        from core.models import AuditEvent
+        s,supplier,path,payload=self.purchase_fixture()
+        receipts=[]
+        for i in range(3):
+            response=self.post(self.base+"receipts/",{**payload,"sequence":i+1,"document":f"DEMO-ORIGINAL-{i}","request_id":str(uuid4())})
+            self.assertEqual(response.status_code,201,response.content)
+            receipts.append(response.json())
+        counts=(Movement.objects.count(),PurchaseReceipt.objects.count(),ValuationEvent.objects.count())
+        for i,(kind,quantity,delta) in enumerate((("physical_return","1.250",None),("price_only",None,"-12.34"),("erroneous_receipt",None,None))):
+            url=self.base+"receipts/"+receipts[i]["id"]+"/correction-evidence/"
+            data={"kind":kind,"quantity":quantity,"net_delta":delta,"document":f"DEMO-CORR-{i}","line_reference":"1",
+                "reason":"Synthetic evidence","request_id":str(uuid4()),"confirm_evidence_only":True}
+            self.assertIsNone(self.client.get(url).json()["evidence"])
+            response=self.post(url,data)
+            self.assertEqual(response.status_code,201,response.content)
+            row=response.json()["evidence"]
+            self.assertEqual(row["kind"],kind)
+            self.assertEqual(row["quantity"],quantity)
+            self.assertEqual(row["net_delta"],delta)
+            self.assertEqual(row["status"],"pending")
+            retry=self.post(url,data)
+            self.assertEqual(retry.status_code,200,retry.content)
+            self.assertEqual(retry.json()["evidence"],row)
+            self.assertEqual(self.client.get(url).json()["evidence"],row)
+            self.assertEqual(self.post(url,{**data,"reason":"Different evidence"}).status_code,400)
+            self.assertEqual((Movement.objects.count(),PurchaseReceipt.objects.count(),ValuationEvent.objects.count()),counts)
+        self.assertEqual(AuditEvent.objects.filter(action="inventory.purchase_correction_evidence_recorded").count(),3)
+        self.assertEqual(PurchaseCorrectionEvidence.objects.count(),3)
+        self.assertEqual(self.client.get(path).json()["storage"]["balance"],"47.035")
+        self.assertEqual(self.post(self.base+"receipts/",{**payload,"sequence":4,"document":"DEMO-CORR-0","request_id":str(uuid4())}).status_code,400)
+        for mutate in (lambda:PurchaseCorrectionEvidence.objects.all().update(reason="Rewrite"),lambda:PurchaseCorrectionEvidence.objects.all().delete()):
+            with self.assertRaises(DatabaseError):
+                with transaction.atomic():
+                    mutate()
+
+    def test_purchase_correction_evidence_validation_scope_and_duplicate_document(self):
+        from .models import PurchaseCorrectionEvidence
+        s,supplier,path,payload=self.purchase_fixture()
+        original=self.post(self.base+"receipts/",payload).json()
+        other=self.post(self.base+"receipts/",{**payload,"sequence":2,"document":"DEMO-SECOND","request_id":str(uuid4())}).json()
+        url=self.base+"receipts/"+original["id"]+"/correction-evidence/"
+        other_url=self.base+"receipts/"+other["id"]+"/correction-evidence/"
+        data={"kind":"physical_return","quantity":"1","net_delta":None,"document":"DEMO-CORR","line_reference":"1",
+            "reason":"Synthetic measured evidence","request_id":str(uuid4()),"confirm_evidence_only":True}
+        for change in ({"quantity":"0"},{"quantity":"12.346"},{"quantity":1},{"net_delta":"1"},{"confirm_evidence_only":False},
+            {"document":payload["document"]},{"document":"ß"*100},{"reason":""},{"kind":"invalid"},{"kind":"price_only"},
+            {"kind":"price_only","quantity":None,"net_delta":"0"},{"kind":"erroneous_receipt"}):
+            self.assertEqual(self.post(url,{**data,**change}).status_code,400,change)
+        reader=get_user_model().objects.create_user(username="synthetic-correction-reader")
+        add_member(self.owner,self.org,reader,permissions=["inventory.view","inventory.purchase.view"],all_plants=False,plant_ids=[str(self.a.pk)])
+        self.client.force_login(reader)
+        self.assertEqual(self.client.get(url).status_code,200)
+        self.assertEqual(self.post(url,data).status_code,403)
+        self.assertEqual(self.client.get(url.replace(self.base,self.other_base)).status_code,403)
+        self.client.force_login(self.foreign)
+        self.assertEqual(self.client.get(url).status_code,404)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.post(url.replace(self.base,self.other_base),data).status_code,404)
+        c=Client(enforce_csrf_checks=True)
+        c.force_login(self.owner)
+        self.assertEqual(self.post(url,data,c).status_code,403)
+        self.assertEqual(PurchaseCorrectionEvidence.objects.count(),0)
+        recorder=get_user_model().objects.create_user(username="synthetic-correction-recorder")
+        add_member(self.owner,self.org,recorder,permissions=["inventory.view","inventory.purchase.view","inventory.purchase.correct"],all_plants=False,plant_ids=[str(self.a.pk)])
+        self.client.force_login(recorder)
+        response=self.post(url,data)
+        self.assertEqual(response.status_code,201,response.content)
+        self.assertEqual(self.post(other_url,{**data,"document":"demo-corr","request_id":str(uuid4())}).status_code,400)
+        self.assertEqual(self.post(other_url,{**data,"document":"DEMO-OTHER"}).status_code,400)
+        self.assertEqual(PurchaseCorrectionEvidence.objects.count(),1)
+        self.client.force_login(self.owner)
+        set_module(self.owner,self.org,"inventory",False,"Synthetic disable")
+        self.assertEqual(self.client.get(url).status_code,403)

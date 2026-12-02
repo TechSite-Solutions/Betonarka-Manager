@@ -34,3 +34,5 @@ D-19 (proposed limited policy): one measured return observation after trip retur
 D-20 (engineering design): plant-wide read-only return review queue; no automatic allocation, disposal, inventory posting or settlement. Corrected duplicate D-17 numbering for return observation to D-19; content unchanged.
 
 D-21 (engineering design): purchase correction preparation via read-only receipt and subsequent location/plant valuation review. Requires both purchase and valuation read grants. No inferred lot ownership, correction eligibility, posting or historical cost rewrite. Remaining I-01 and actual I-02 posting policy-blocked; this preparatory slice may proceed without assuming those policies.
+
+D-22 (proposed limited policy): one pending correction evidence record per purchase receipt; physical return measurement, documented signed net price difference or erroneous whole receipt distinguished. Evidence only, not approval or accounting correction; same source line cannot be reused as receipt/evidence for supplier. No settlement/revision until operational/accountant policy approval. Conservative first-slice one-record limit is not a permanent business rule.

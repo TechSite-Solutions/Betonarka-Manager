@@ -31,6 +31,8 @@ export function Purchases({base,permissions,request,onChanged}:{base:string;perm
   const [revision,setRevision]=useState(0);
   const canReview=permissions.includes("inventory.purchase.view")&&permissions.includes("inventory.valuation.view");
   const [reviewId,setReviewId]=useState("");
+  const [correctionReceipt,setCorrectionReceipt]=useState<Receipt|null>(null);
+  const canCorrect=permissions.includes("inventory.purchase.correct");
   useEffect(()=>{if(!canReview)setReviewId("");},[canReview]);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -81,9 +83,10 @@ export function Purchases({base,permissions,request,onChanged}:{base:string;perm
         <p>Uložením vznikne skladový příjem. Stejné množství nezadávejte znovu ručně. Cena není účetní ocenění zásoby.</p><button disabled={busy||!place}>Zapsat nákupní příjem</button></form>}
     </>}
     <h4>Historie nákupních příjmů</h4><label>Vyhledat doklad / materiál / dodavatele<input disabled={busy} value={rq} onChange={e=>{setRq(e.target.value);setRp(1);}}/></label>
-    <div className="inventory-table"><table><thead><tr><th>Doklad / datum</th><th>Dodavatel</th><th>Materiál</th><th>Množství</th><th>Kč / MJ bez DPH</th><th>Celkem Kč bez DPH</th>{canReview&&<th>Kontrola</th>}</tr></thead><tbody>{receipts?.receipts.map(r=><tr key={r.id}><td>{r.document} · {r.line_reference}<small>{new Date(r.created_at).toLocaleString("cs-CZ",{timeZone:"Europe/Prague"})}</small></td><td>{r.supplier.name}</td><td>{r.product_name}<small>{r.storage_code}</small></td><td>{fmt(r.quantity)} {r.unit}</td><td>{fmt(r.unit_price,4)}</td><td>{fmt(r.net_total,2)}</td>{canReview&&<td><button type="button" disabled={busy} onClick={()=>setReviewId(r.id)}>Prověřit příjem</button></td>}</tr>)}</tbody></table></div>
+    <div className="inventory-table"><table><thead><tr><th>Doklad / datum</th><th>Dodavatel</th><th>Materiál</th><th>Množství</th><th>Kč / MJ bez DPH</th><th>Celkem Kč bez DPH</th>{canReview&&<th>Kontrola</th>}<th>Podklad opravy</th></tr></thead><tbody>{receipts?.receipts.map(r=><tr key={r.id}><td>{r.document} · {r.line_reference}<small>{new Date(r.created_at).toLocaleString("cs-CZ",{timeZone:"Europe/Prague"})}</small></td><td>{r.supplier.name}</td><td>{r.product_name}<small>{r.storage_code}</small></td><td>{fmt(r.quantity)} {r.unit}</td><td>{fmt(r.unit_price,4)}</td><td>{fmt(r.net_total,2)}</td>{canReview&&<td><button type="button" disabled={busy} onClick={()=>setReviewId(r.id)}>Prověřit příjem</button></td>}<td><button type="button" disabled={busy} onClick={()=>setCorrectionReceipt(r)}>Podklad opravy</button></td></tr>)}</tbody></table></div>
     <div className="crm-pages"><button disabled={busy||rp<=1} onClick={()=>setRp(n=>n-1)}>Předchozí</button><span>{rp}</span><button disabled={busy||!receipts?.has_next} onClick={()=>setRp(n=>n+1)}>Další</button></div>
     {canReview&&reviewId&&<ReceiptReview key={reviewId} url={base+"receipts/"+reviewId+"/review/"} request={request} revision={revision} onClose={()=>setReviewId("")}/>}
+    {correctionReceipt&&<CorrectionEvidence key={correctionReceipt.id} receipt={correctionReceipt} url={base+"receipts/"+correctionReceipt.id+"/correction-evidence/"} request={request} canCorrect={canCorrect} onClose={()=>setCorrectionReceipt(null)}/>}
     <small>Ceny z jednotlivých příjmů nejsou průměrná skladová cena. Oprava nákupního příjmu bude řešena samostatně.</small>
   </section>;
 }
@@ -117,5 +120,45 @@ function ReceiptReview({url,request,revision,onClose}:{url:string;request:Reques
     {current.later_location_movements.map(m=><p key={m.id}>#{m.sequence} · {movementLabels[m.kind]??"Jiný pohyb"} · {exact(m.delta)} · zásoba {exact(m.balance)} · {m.author} · {m.reason}</p>)}
     <h5>Pozdější ocenění materiálu v celé betonárně</h5>{!current.pool_history_known?<p role="alert">Chybí původní událost ocenění. Pozdější historii nelze bezpečně přiřadit.</p>:<>{!current.later_pool_events.length&&<p>Na této stránce nejsou události.</p>}{current.later_pool_events.map(v=><p key={v.id}>#{v.sequence} · {v.storage_code??"Celá betonárna"} · {valuationLabels[v.method]??"Jiné ocenění"} · množství {exact(v.quantity)} · hodnota {exact(v.value)} Kč · náklad výdeje {exact(v.issue_cost)} Kč</p>)}</>}
     <div className="crm-pages"><button type="button" disabled={page<=1} onClick={()=>setPage(n=>n-1)}>Předchozí</button><span>{page}</span><button type="button" disabled={!current.has_next} onClick={()=>setPage(n=>n+1)}>Další</button></div></>}
+  </section>;
+}
+
+
+type Evidence={id:string;kind:string;document:string;line_reference:string;quantity:string|null;net_delta:string|null;unit:string;reason:string;author:string;created_at:string;status:string};
+const correctionKinds:Record<string,string>={physical_return:"Skutečně vrácený materiál",price_only:"Doložená změna ceny",erroneous_receipt:"Chybně evidovaný celý příjem"};
+const newCorrection=()=>({kind:"physical_return",document:"",line_reference:"1",quantity:"",net_delta:"",reason:"",request_id:crypto.randomUUID(),confirm_evidence_only:false});
+function CorrectionEvidence({receipt,url,request,canCorrect,onClose}:{receipt:Receipt;url:string;request:Request;canCorrect:boolean;onClose:()=>void}){
+  const [result,setResult]=useState<{evidence:Evidence|null}|null>(null);
+  const [draft,setDraft]=useState(newCorrection);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  useEffect(()=>{
+    let stop=false;setResult(null);setError("");
+    request<{evidence:Evidence|null}>(url).then(r=>{if(!stop)setResult(r);}).catch(e=>{if(!stop)setError(e instanceof Error?e.message:"Podklad nelze načíst.");});
+    return()=>{stop=true;};
+  },[url]);
+  const change=(key:"kind"|"document"|"line_reference"|"quantity"|"net_delta"|"reason",value:string)=>setDraft(d=>({...d,[key]:value,request_id:crypto.randomUUID(),confirm_evidence_only:false}));
+  async function submit(e:FormEvent){
+    e.preventDefault();if(!canCorrect||!draft.confirm_evidence_only||busy)return;
+    setBusy(true);setError("");
+    try{setResult(await request<{evidence:Evidence|null}>(url,{...draft,quantity:draft.kind==="physical_return"?draft.quantity:null,net_delta:draft.kind==="price_only"?draft.net_delta:null}));}
+    catch(e){setError(e instanceof Error?e.message:"Podklad nelze uložit.");}finally{setBusy(false);}
+  }
+  const row=result?.evidence;
+  return <section className="crm-notes"><h4>Podklad opravy nákupu</h4><button type="button" disabled={busy} onClick={onClose}>Zavřít</button>
+    <p>{receipt.document} · {receipt.line_reference} · {receipt.product_name} · {exact(receipt.quantity)} {receipt.unit}</p>
+    <p>Pouze evidence podkladu. Nemění zásobu, ocenění, původní doklad ani účetnictví. Nejde o schválenou opravu nebo dobropis. Záznam nelze přímo přepsat.</p>
+    {error&&<p role="alert" className="crm-error">{error}</p>}
+    {!result&&!error&&<p>Načítání…</p>}
+    {row?<><p>Čeká na vypořádání · {correctionKinds[row.kind]} · {row.document} / {row.line_reference}</p>{row.quantity!==null&&<p>Vrácené množství: {exact(row.quantity)} {row.unit}</p>}{row.net_delta!==null&&<p>Doložená změna: {exact(row.net_delta)} Kč bez DPH</p>}<p>{row.reason} · {row.author} · {new Date(row.created_at).toLocaleString("cs-CZ",{timeZone:"Europe/Prague"})}</p></>:result&&canCorrect?<form className="crm-form" onSubmit={submit}>
+      <label>Druh podkladu<select value={draft.kind} disabled={busy} onChange={e=>change("kind",e.target.value)}>{Object.entries(correctionKinds).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+      <label>Číslo podkladového dokladu<input required maxLength={100} disabled={busy} value={draft.document} onChange={e=>change("document",e.target.value)}/></label>
+      <label>Položka dokladu<input required maxLength={40} disabled={busy} value={draft.line_reference} onChange={e=>change("line_reference",e.target.value)}/></label>
+      {draft.kind==="physical_return"&&<label>Skutečně vráceno ({receipt.unit})<input type="number" required min={receipt.unit==="ks"?"1":".001"} max={receipt.quantity} step={receipt.unit==="ks"?"1":".001"} disabled={busy} value={draft.quantity} onChange={e=>change("quantity",e.target.value)}/></label>}
+      {draft.kind==="price_only"&&<label>Doložená změna částky (Kč bez DPH, záporná nebo kladná)<input type="number" step=".01" required disabled={busy} value={draft.net_delta} onChange={e=>change("net_delta",e.target.value)}/></label>}
+      <label>Důvod<input required maxLength={500} disabled={busy} value={draft.reason} onChange={e=>change("reason",e.target.value)}/></label>
+      <label className="crm-inline"><input type="checkbox" required disabled={busy} checked={draft.confirm_evidence_only} onChange={e=>setDraft(d=>({...d,confirm_evidence_only:e.target.checked}))}/> Potvrzuji pouze evidenci doloženého podkladu bez opravy zásob nebo účtování.</label>
+      <button disabled={busy||!draft.confirm_evidence_only}>Zapsat podklad</button>
+    </form>:result?<p>Podklad zatím není evidován.</p>:null}
   </section>;
 }

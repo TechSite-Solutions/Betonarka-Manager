@@ -11,7 +11,7 @@ from core.services import require_plant_access,_audit
 from catalog.calculation import uuid_value
 from crm.services import text_field
 from .services import authorize,get_storage,number,post_movement
-from .models import Supplier,PurchaseReceipt,Movement
+from .models import Supplier,PurchaseReceipt,Movement,PurchaseCorrectionEvidence
 
 def supplier_json(s):
     return {"id":str(s.pk),"name":s.name,"ico":s.ico,"contact":s.contact,"active":s.active,"version":s.version}
@@ -109,6 +109,8 @@ def receive(actor,org,plant_id,data):
         raise ValidationError("Dodavatel nebo materiál není aktivní.")
     if PurchaseReceipt.objects.filter(supplier=s,document=document,line_reference=line).exists():
         raise ValidationError("Tato položka dokladu již byla přijata.")
+    if PurchaseCorrectionEvidence.objects.filter(receipt__supplier=s,document=document,line_reference=line).exists():
+        raise ValidationError("Položka dokladu je již evidována jako podklad opravy.")
     movement_id=uuid5(request_id,str(s.pk))
     if Movement.objects.filter(storage=storage,request_id=movement_id).exists():
         raise ValidationError("Identifikátor skladového pohybu je již použit.")

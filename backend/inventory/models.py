@@ -95,3 +95,21 @@ class ValuationEvent(models.Model):
             models.UniqueConstraint(fields=["plant","product","sequence"],name="inventory_valuation_sequence"),
             models.CheckConstraint(condition=(Q(quantity__isnull=True)|Q(quantity__gte=0))&(Q(value__isnull=True)|Q(quantity__isnull=False,value__gte=0))&(Q(issue_cost__isnull=True)|Q(issue_cost__gte=0)),name="inventory_valuation_valid"),
         ]
+
+
+class PurchaseCorrectionEvidence(models.Model):
+    """Pending evidence, not an inventory or financial correction."""
+    id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    receipt=models.OneToOneField(PurchaseReceipt,on_delete=models.PROTECT,related_name="correction_evidence")
+    kind=models.CharField(max_length=24)
+    document=models.CharField(max_length=100)
+    line_reference=models.CharField(max_length=40)
+    quantity=models.DecimalField(max_digits=15,decimal_places=3,null=True)
+    net_delta=models.DecimalField(max_digits=24,decimal_places=2,null=True)
+    unit=models.CharField(max_length=8)
+    reason=models.CharField(max_length=500)
+    request_id=models.UUIDField()
+    author=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    created_at=models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints=[models.CheckConstraint(condition=(Q(kind="physical_return",quantity__isnull=False,quantity__gt=0,net_delta__isnull=True)|Q(kind="price_only",quantity__isnull=True,net_delta__isnull=False)&~Q(net_delta=0)|Q(kind="erroneous_receipt",quantity__isnull=True,net_delta__isnull=True)),name="inventory_correction_evidence_shape")]
