@@ -3,11 +3,13 @@ import "./customers.css";
 type Request=<T>(url:string,data?:object)=>Promise<T>;
 type Plant={id:string;name:string;timezone?:string};
 type Resource={id:string;kind:string;code:string;name:string;capacity_m3:string|null;boom_m:string|null;active:boolean;version:number};
-type Order={id:string;version:number;customer_name:string;scheduled_local:string};
-type Trip={id:string;order_id:string;customer_name:string;mixer:string;driver:string;pump:string|null;starts_local:string;ends_local:string;quantity_m3:string;cancelled:boolean;version:number};
-type Totals={ordered_m3:string|null;booked_m3:string;remaining_m3:string|null};
+type Order={id:string;version:number;customer_name:string;scheduled_local:string;confirmed_at:string|null};
+type Trip={id:string;order_id:string;customer_name:string;mixer:string;driver:string;pump:string|null;starts_local:string;ends_local:string;quantity_m3:string;cancelled:boolean;version:number;stage:string;loaded_m3:string|null;delivered_m3:string|null;departed_at:string|null;delivered_at:string|null;returned_at:string|null};
+type Totals={ordered_m3:string|null;booked_m3:string;remaining_m3:string|null;reserved_m3:string;loaded_m3:string;delivered_m3:string;in_transit_m3:string;undelivered_m3:string|null;status:string;underallocated:boolean};
 type TripPage={trips:Trip[];page:number;has_next:boolean;totals:Totals|null};
 type OrderPage={orders:Order[];has_next:boolean};
+const stages:Record<string,string>={reserved:"Rezervováno",dispatched:"Na cestě",delivered:"Dodáno – čeká na návrat",returned:"Ukončeno",cancelled:"Zrušeno"};
+const actions:Record<string,string>={reserved:"Vypravit",dispatched:"Zapsat dodání",delivered:"Zapsat návrat"};
 const kinds:Record<string,string>={mixer:"Autodomíchávač",driver:"Řidič",pump:"Čerpadlo"};
 const fmt=(v:string|null)=>v===null?"Neznámé":Number(v).toLocaleString("cs-CZ",{maximumFractionDigits:3})+" m³";
 const localDay=(zone:string)=>{const p=new Intl.DateTimeFormat("en-CA",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());return ["year","month","day"].map(k=>p.find(x=>x.type===k)?.value).join("-");};
@@ -17,6 +19,11 @@ function PlantTransport({organization,plant,permissions,request}:{organization:s
   const manage=permissions.includes("transport.manage");
   const orderView=permissions.includes("orders.view");
   const plan=orderView&&permissions.includes("orders.plan")&&permissions.includes("transport.plan");
+  const canConfirm=orderView&&permissions.includes("orders.confirm");
+  const canExecute=orderView&&permissions.includes("transport.execute");
+  const [confirmation,setConfirmation]=useState(false);
+  const [confirmReason,setConfirmReason]=useState("");
+  const [execution,setExecution]=useState<{trip:Trip;action:string;quantity:string;reason:string}|null>(null);
   const [resources,setResources]=useState<Resource[]>([]);
   const [resource,setResource]=useState({kind:"mixer",code:"",name:"",capacity_m3:"8",boom_m:"36"});
   const [edit,setEdit]=useState<Resource|null>(null);
@@ -41,9 +48,9 @@ function PlantTransport({organization,plant,permissions,request}:{organization:s
   },[url,revision]);
   useEffect(()=>{
     let stopped=false;setOrders(null);
-    if(plan)request<OrderPage>(base+"orders/?"+new URLSearchParams({plant:plant.id,status:"planned",page:String(orderPage)})).then(r=>{if(!stopped)setOrders(r);}).catch(e=>{if(!stopped)setError(e instanceof Error?e.message:"Objednávky nelze načíst.");});
+    if(plan||canConfirm)request<OrderPage>(base+"orders/?"+new URLSearchParams({plant:plant.id,status:"planned",page:String(orderPage)})).then(r=>{if(!stopped)setOrders(r);}).catch(e=>{if(!stopped)setError(e instanceof Error?e.message:"Objednávky nelze načíst.");});
     return()=>{stopped=true;};
-  },[base,plant.id,plan,orderPage,revision]);
+  },[base,plant.id,plan,canConfirm,orderPage,revision]);
   useEffect(()=>{
     let stopped=false;setTrips(null);
     if(orderView)request<TripPage>(url+"trips/?"+new URLSearchParams({...(selected?{order:selected.id}:{day}),page:String(page)})).then(r=>{if(!stopped)setTrips(r);}).catch(e=>{if(!stopped)setError(e instanceof Error?e.message:"Jízdy nelze načíst.");});
@@ -55,7 +62,7 @@ function PlantTransport({organization,plant,permissions,request}:{organization:s
     catch(e){setError(e instanceof Error?e.message:"Operaci nelze provést.");}
     finally{setBusy(false);}
   }
-  function select(o:Order|null){setSelected(o);setPage(1);setCancel(null);setBooking({mixer_id:"",driver_id:"",pump_id:"",starts_local:o?.scheduled_local??"",ends_local:"",quantity_m3:""});}
+  function select(o:Order|null){setSelected(o);setPage(1);setCancel(null);setExecution(null);setConfirmation(false);setBooking({mixer_id:"",driver_id:"",pump_id:"",starts_local:o?.scheduled_local??"",ends_local:"",quantity_m3:""});}
   const chosen=resources.find(r=>r.id===booking.mixer_id&&r.active);
   const remaining=trips?.totals?.remaining_m3;
   const estimate=chosen?.capacity_m3&&remaining!=null?Math.ceil(Math.round(Number(remaining)*1000)/Math.round(Number(chosen.capacity_m3)*1000)):null;
@@ -72,12 +79,16 @@ function PlantTransport({organization,plant,permissions,request}:{organization:s
       {resource.kind==="mixer"&&<label>Kapacita (m³)<input required type="number" min=".001" max="9999.999" step=".001" disabled={busy} value={resource.capacity_m3} onChange={e=>setResource({...resource,capacity_m3:e.target.value})}/></label>}
       {resource.kind==="pump"&&<label>Délka výložníku (m)<input required type="number" min=".1" max="9999.9" step=".1" disabled={busy} value={resource.boom_m} onChange={e=>setResource({...resource,boom_m:e.target.value})}/></label>}<button disabled={busy}>Přidat zdroj</button>
     </form></details>}
-    {plan&&<section className="crm-notes"><h3>Naplánované objednávky</h3>
+    {(plan||canConfirm)&&<section className="crm-notes"><h3>Naplánované objednávky</h3>
       <p>Vyberte objednávku pro rozdělení objemu na jízdy.</p>
       {orders?.orders.map(o=><button type="button" key={o.id} disabled={busy} className={"crm-person"+(selected?.id===o.id?" selected":"")} onClick={()=>select(o)}>{o.scheduled_local.replace("T"," ")} · {o.customer_name}</button>)}
       <div className="crm-pages"><button disabled={busy||orderPage<=1} onClick={()=>setOrderPage(n=>n-1)}>Předchozí</button><span>{orderPage}</span><button disabled={busy||!orders?.has_next} onClick={()=>setOrderPage(n=>n+1)}>Další</button></div>
-      {selected&&<><h4>{selected.customer_name}</h4>{trips?.totals&&<p>Objednáno: {fmt(trips.totals.ordered_m3)} · Rezervováno: {fmt(trips.totals.booked_m3)} · Zbývá: {fmt(trips.totals.remaining_m3)}</p>}
-      <form className="crm-form" onSubmit={(e:FormEvent)=>{e.preventDefault();void mutate(()=>request(url+"trips/",{...booking,order_id:selected.id,order_version:selected.version}),()=>setBooking(b=>({...b,quantity_m3:"",ends_local:""})),"Jízda byla rezervována.");}}>
+      {selected&&<><h4>{selected.customer_name}</h4>{trips?.totals&&<p>Objednáno: {fmt(trips.totals.ordered_m3)} · Rezervováno před vypravením: {fmt(trips.totals.reserved_m3)} · Na cestě: {fmt(trips.totals.in_transit_m3)} · Dodáno: {fmt(trips.totals.delivered_m3)} · Zbývá rozdělit: {fmt(trips.totals.remaining_m3)} · Zbývá dodat: {fmt(trips.totals.undelivered_m3)}</p>}
+      <p>{selected.confirmed_at?"Potvrzení zákazníkem zaznamenáno":"Čeká na potvrzení zákazníkem"}</p>
+      {trips?.totals?.underallocated&&<p role="alert">Potvrzená objednávka nemá celý objem rozdělen do jízd.</p>}
+      {canConfirm&&!confirmation&&<button disabled={busy||(!selected.confirmed_at&&(!trips?.totals||Number(trips.totals.ordered_m3)<=0||trips.totals.remaining_m3===null||Number(trips.totals.remaining_m3)!==0))} onClick={()=>{setConfirmation(true);setConfirmReason("");}}>{selected.confirmed_at?"Odvolat potvrzení":"Zaznamenat potvrzení zákazníkem"}</button>}
+      {canConfirm&&confirmation&&<form className="crm-form" onSubmit={e=>{e.preventDefault();const o=selected;void mutate(async()=>{const result=await request<Order>(base+"orders/"+o.id+"/confirmation/",{version:o.version,confirmed:!o.confirmed_at,reason:confirmReason});setSelected(result);},()=>setConfirmation(false),"Potvrzení objednávky bylo změněno.");}}><p>Potvrzení zaznamenejte pouze po skutečné dohodě se zákazníkem. Neověřuje sklad ani výrobní kapacitu.</p><label>Důvod / záznam dohody<input required maxLength={500} disabled={busy} value={confirmReason} onChange={e=>setConfirmReason(e.target.value)}/></label><button disabled={busy}>Uložit potvrzení</button><button type="button" disabled={busy} onClick={()=>setConfirmation(false)}>Zpět</button></form>}
+      {plan&&<form className="crm-form" onSubmit={(e:FormEvent)=>{e.preventDefault();void mutate(()=>request(url+"trips/",{...booking,order_id:selected.id,order_version:selected.version}),()=>setBooking(b=>({...b,quantity_m3:"",ends_local:""})),"Jízda byla rezervována.");}}>
         {selector("mixer","mixer_id")}{selector("driver","driver_id")}{selector("pump","pump_id",true)}
         {estimate!==null&&<small>Teoretické minimum zbývajících jízd se zvolenou kapacitou: {estimate} (bez posouzení trasy a času).</small>}
         <label>Množství betonu (m³)<input required type="number" min=".001" max={chosen?.capacity_m3??"9999.999"} step=".001" disabled={busy} value={booking.quantity_m3} onChange={e=>setBooking({...booking,quantity_m3:e.target.value})}/></label>
@@ -85,11 +96,12 @@ function PlantTransport({organization,plant,permissions,request}:{organization:s
         <label>Konec rezervace<input type="datetime-local" required disabled={busy} value={booking.ends_local} onChange={e=>setBooking({...booking,ends_local:e.target.value})}/></label>
         <p>Časové pásmo: {plant.timezone??"Europe/Prague"}. Všechny vybrané zdroje jsou rezervovány na celý interval.</p>
         <button disabled={busy||!trips?.totals||remaining==null||Number(remaining)<=0}>Rezervovat jízdu</button>
-      </form><button disabled={busy} onClick={()=>select(null)}>Zpět na všechny jízdy</button></>}
+      </form>}<button disabled={busy} onClick={()=>select(null)}>Zpět na všechny jízdy</button></>}
     </section>}
     {orderView&&<section className="crm-notes"><h3>{selected?"Jízdy vybrané objednávky":"Rozpis jízd – 7 dní"}</h3>
       {!selected&&<label>Od data<input type="date" disabled={busy} value={day} onChange={e=>{if(e.target.value){setDay(e.target.value);setPage(1);}}}/></label>}
-      {trips?.trips.map(t=><div className="crm-line" key={t.id}><strong>{t.starts_local.replace("T"," ")} – {t.ends_local.replace("T"," ")} · {fmt(t.quantity_m3)}</strong><span>{t.customer_name} · {t.mixer} · {t.driver}{t.pump?" · "+t.pump:""} · {t.cancelled?"Zrušeno":"Rezervováno"}</span>{plan&&!t.cancelled&&<button disabled={busy} onClick={()=>{setCancel(t);setCancelReason("");}}>Zrušit rezervaci</button>}</div>)}
+      {trips?.trips.map(t=><div className="crm-line" key={t.id}><strong>{t.starts_local.replace("T"," ")} – {t.ends_local.replace("T"," ")} · {fmt(t.quantity_m3)}</strong><span>{t.customer_name} · {t.mixer} · {t.driver}{t.pump?" · "+t.pump:""} · {stages[t.stage]}</span>{t.loaded_m3!==null&&<span>Naloženo: {fmt(t.loaded_m3)} · Dodáno: {fmt(t.delivered_m3)}</span>}{t.departed_at&&<small>Vypravení: {new Date(t.departed_at).toLocaleString("cs-CZ",{timeZone:plant.timezone??"Europe/Prague"})}</small>}{t.delivered_at&&<small>Dodání: {new Date(t.delivered_at).toLocaleString("cs-CZ",{timeZone:plant.timezone??"Europe/Prague"})}</small>}{t.returned_at&&<small>Návrat: {new Date(t.returned_at).toLocaleString("cs-CZ",{timeZone:plant.timezone??"Europe/Prague"})}</small>}{canExecute&&actions[t.stage]&&<button disabled={busy} onClick={()=>{setCancel(null);setExecution({trip:t,action:t.stage==="reserved"?"depart":t.stage==="dispatched"?"deliver":"return",quantity:t.stage==="dispatched"?(t.loaded_m3??""):t.quantity_m3,reason:""});}}>{actions[t.stage]}</button>}{plan&&t.stage==="reserved"&&<button disabled={busy} onClick={()=>{setExecution(null);setCancel(t);setCancelReason("");}}>Zrušit rezervaci</button>}</div>)}
+      {execution&&canExecute&&<form className="crm-form" onSubmit={e=>{e.preventDefault();void mutate(()=>request(url+"trips/"+execution.trip.id+"/execute/",{version:execution.trip.version,action:execution.action,loaded_m3:execution.quantity,delivered_m3:execution.quantity,reason:execution.reason}),()=>setExecution(null),"Skutečný stav jízdy byl zaznamenán.");}}><h4>{actions[execution.trip.stage]} · {execution.trip.mixer}</h4>{execution.action!=="return"&&<label>{execution.action==="depart"?"Skutečně naloženo (m³)":"Skutečně dodáno (m³)"}<input type="number" min={execution.action==="depart"?".001":"0"} max={execution.action==="depart"?execution.trip.quantity_m3:execution.trip.loaded_m3??"0"} step=".001" required disabled={busy} value={execution.quantity} onChange={e=>setExecution({...execution,quantity:e.target.value})}/></label>}<label>Důvod / poznámka k záznamu<input required maxLength={500} disabled={busy} value={execution.reason} onChange={e=>setExecution({...execution,reason:e.target.value})}/></label><small>Čas zaznamená server při uložení. Ověřte skutečný stav; nejde o telemetrii.</small><button disabled={busy}>Zaznamenat</button><button type="button" disabled={busy} onClick={()=>setExecution(null)}>Zpět</button></form>}
       {cancel&&plan&&<form onSubmit={e=>{e.preventDefault();void mutate(()=>request(url+"trips/"+cancel.id+"/cancel/",{version:cancel.version,reason:cancelReason}),()=>setCancel(null),"Rezervace byla zrušena.");}}><h4>Zrušit rezervaci · {cancel.mixer}</h4><label>Důvod<input required maxLength={500} disabled={busy} value={cancelReason} onChange={e=>setCancelReason(e.target.value)}/></label><button disabled={busy}>Potvrdit zrušení</button> <button type="button" disabled={busy} onClick={()=>setCancel(null)}>Zpět</button></form>}
       <div className="crm-pages"><button disabled={busy||page<=1} onClick={()=>setPage(n=>n-1)}>Předchozí</button><span>{page}</span><button disabled={busy||!trips?.has_next} onClick={()=>setPage(n=>n+1)}>Další</button></div>
     </section>}
@@ -99,7 +111,7 @@ function PlantTransport({organization,plant,permissions,request}:{organization:s
 export function Transport({organization,plants,permissions,request}:{organization:string;plants:Plant[];permissions:string[];request:Request}){
   const [id,setId]=useState(plants[0]?.id??"");
   const plant=plants.find(p=>p.id===id)??plants[0];
-  return <section className="crm"><h2>Doprava a čerpadla</h2><p>Interní rezervace zdrojů, nikoli potvrzená expedice nebo evidence skutečné jízdy.</p>
+  return <section className="crm"><h2>Doprava a čerpadla</h2><p>Interní rezervace a ruční evidence vypravení, dodání a návratu. Nejde o telemetrii ani doklad o výrobě.</p>
     {plant?<><label>Betonárna<select value={plant.id} onChange={e=>setId(e.target.value)}>{plants.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select></label>
     <PlantTransport key={organization+plant.id} organization={organization} plant={plant} permissions={permissions} request={request}/></>:<p>Nemáte dostupnou betonárnu.</p>}
   </section>;
