@@ -679,3 +679,87 @@ class OrderTests(TestCase):
         set_module(self.owner,self.org,"pricing",False,"Synthetic disable")
         self.client.force_login(user)
         self.assertEqual(self.post(data,url).status_code,403)
+
+
+    def legacy_draft_payload(self):
+        return {"action":"preview","namespace":str(uuid4()),"source_key":"a"*64,"plant_id":str(self.a.pk),
+            "customer_id":str(self.customer.pk),"product_id":str(self.product.pk),"quantity":"2.5",
+            "scheduled_local":"2027-01-05T08:30","address":"Synthetic reviewed delivery","reason":"Synthetic source review",
+            "confirm_concrete_only":True}
+
+    def test_legacy_draft_atomic_transfer_replay_and_identity(self):
+        from .models import LegacyDraftOrigin
+        from catalog.models import Calculation
+        from transport.models import Trip
+        from production.models import ProductionJob
+        from inventory.models import Movement
+        from django.db import DatabaseError,transaction
+        self.client.force_login(self.owner)
+        url=self.url+"legacy-draft/"
+        data=self.legacy_draft_payload()
+        counts=lambda:(Order.objects.count(),Calculation.objects.count(),LegacyDraftOrigin.objects.count(),AuditEvent.objects.count())
+        before=counts()
+        preview=self.post(data,url)
+        self.assertEqual(preview.status_code,200,preview.content)
+        self.assertFalse(preview.json()["persisted"])
+        self.assertEqual(preview.json()["current_net_total"],"7500.00")
+        self.assertEqual(counts(),before)
+        save={**data,"action":"save","fingerprint":preview.json()["fingerprint"],"request_id":str(uuid4())}
+        self.assertEqual(self.post({**save,"address":"Changed synthetic address"},url).status_code,400)
+        self.assertEqual(counts(),before)
+        response=self.post(save,url)
+        self.assertEqual(response.status_code,201,response.content)
+        result=response.json()
+        order=Order.objects.get(pk=result["order_id"])
+        self.assertEqual(order.status,"draft")
+        self.assertIsNone(order.confirmed_at)
+        self.assertEqual(order.delivery["address"],data["address"])
+        self.assertEqual(order.calculation.snapshot["total"],"7500.00")
+        self.assertEqual((Trip.objects.count(),ProductionJob.objects.count(),Movement.objects.count()),(0,0,0))
+        after=counts()
+        self.assertEqual(self.post(save,url).json(),result)
+        self.assertEqual(self.post({**save,"request_id":str(uuid4())},url).status_code,400)
+        self.assertEqual(self.post({**save,"quantity":"3"},url).status_code,400)
+        self.assertEqual(self.post({**data,"plant_id":str(self.b.pk)},url).status_code,400)
+        self.assertEqual(self.post({**data,"source_key":"b"*64},url).status_code,400)
+        self.assertEqual(counts(),after)
+        self.assertEqual(AuditEvent.objects.filter(action="order.legacy_draft_created").count(),1)
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                LegacyDraftOrigin.objects.all().delete()
+        self.assertEqual(LegacyDraftOrigin.objects.count(),1)
+
+    def test_legacy_draft_revalidates_price_scope_and_duplicate_before_save(self):
+        from .models import LegacyDraftOrigin
+        from catalog.models import Calculation
+        self.client.force_login(self.owner)
+        url=self.url+"legacy-draft/"
+        data=self.legacy_draft_payload()
+        before=(Order.objects.count(),Calculation.objects.count(),AuditEvent.objects.count())
+        for delta in ({"source_key":"raw-id"},{"namespace":"bad"},{"confirm_concrete_only":False},{"legacy_status":"confirmed"},{"address":""}):
+            self.assertEqual(self.post({**data,**delta},url).status_code,400,delta)
+        self.assertEqual(self.post({**data,"plant_id":str(self.c.pk)},url).status_code,403)
+        preview=self.post(data,url).json()
+        self.assertEqual((Order.objects.count(),Calculation.objects.count(),AuditEvent.objects.count()),before)
+        save={**data,"action":"save","fingerprint":preview["fingerprint"],"request_id":str(uuid4())}
+        revise_price(self.owner,self.org,self.product.pk,None,{"version":1,"unit_price":"4000","reason":"Synthetic change"})
+        before=(Order.objects.count(),Calculation.objects.count(),AuditEvent.objects.count())
+        self.assertEqual(self.post(save,url).status_code,400)
+        self.assertEqual((Order.objects.count(),Calculation.objects.count(),AuditEvent.objects.count()),before)
+        preview=self.post(data,url).json()
+        self.create()
+        before=(Order.objects.count(),Calculation.objects.count(),AuditEvent.objects.count())
+        self.assertEqual(self.post({**save,"fingerprint":preview["fingerprint"]},url).status_code,400)
+        self.assertEqual((Order.objects.count(),Calculation.objects.count(),AuditEvent.objects.count()),before)
+        user=get_user_model().objects.create_user(username="synthetic-no-import-grant")
+        add_member(self.owner,self.org,user,permissions=["orders.view","orders.write","crm.view","crm.terms.view","catalog.view","pricing.view","pricing.calculate"],all_plants=True)
+        self.client.force_login(user)
+        self.assertEqual(self.post(data,url).status_code,403)
+        self.client.force_login(self.other_owner)
+        self.assertEqual(self.post(data,url).status_code,404)
+        self.client.force_login(self.owner)
+        c=Client(enforce_csrf_checks=True)
+        c.force_login(self.owner)
+        self.assertEqual(self.post(data,url,c).status_code,403)
+        self.assertEqual(self.client.get(url).status_code,405)
+        self.assertEqual(LegacyDraftOrigin.objects.count(),0)

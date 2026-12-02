@@ -70,3 +70,18 @@ class PlannerPreference(models.Model):
             models.CheckConstraint(condition=models.Q(status__in=["active","all","draft","planned","cancelled"]),name="orders_planner_preference_status"),
             models.CheckConstraint(condition=models.Q(version__gte=1),name="orders_planner_preference_version"),
         ]
+
+
+class LegacyDraftOrigin(models.Model):
+    """Immutable linkage to one explicitly identified legacy source row."""
+    id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    organization=models.ForeignKey("core.Organization",on_delete=models.PROTECT)
+    order=models.OneToOneField(Order,on_delete=models.PROTECT,related_name="legacy_origin")
+    namespace=models.UUIDField()
+    source_key=models.CharField(max_length=64)
+    request_id=models.UUIDField()
+    review_fingerprint=models.CharField(max_length=64)
+    author=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    created_at=models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=["organization","namespace","source_key"],name="orders_legacy_origin_identity"),models.UniqueConstraint(fields=["organization","request_id"],name="orders_legacy_origin_request")]

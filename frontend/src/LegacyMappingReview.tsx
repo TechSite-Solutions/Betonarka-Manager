@@ -1,10 +1,11 @@
 import {useState,type FormEvent} from "react";
 import type {LegacyRow} from "./legacy-preview.mjs";
+import {LegacyDraftTransfer} from "./LegacyDraftTransfer";
 type Request=<T>(url:string,data?:object)=>Promise<T>;
 type Choice={id:string;name:string;code?:string;sku?:string;category?:string;unit?:string};
 type Review={customer:{name:string;code:string};product:{name:string;sku:string};quantity:string;current_net_total:string;candidates:{order_id:string;status:string;same_product_quantity:boolean}[]};
 const labels:Record<string,string>={draft:"Rozpracováno",planned:"Interně naplánováno",cancelled:"Zrušeno"};
-export function LegacyMappingReview({row,base,plants,request,onClose}:{row:LegacyRow;base:string;plants:{id:string;name:string}[];request:Request;onClose:()=>void}){
+export function LegacyMappingReview({row,base,plants,request,onClose,canImport}:{row:LegacyRow;base:string;plants:{id:string;name:string}[];request:Request;onClose:()=>void;canImport:boolean}){
   const [plant,setPlant]=useState("");
   const [customerQuery,setCustomerQuery]=useState("");
   const [productQuery,setProductQuery]=useState("");
@@ -54,6 +55,6 @@ export function LegacyMappingReview({row,base,plants,request,onClose}:{row:Legac
     {result&&<><h4>Výsledek kontroly</h4><p>{result.customer.name} · {result.product.name} · {result.quantity} m³</p><p>Aktuální cena samotného betonu bez DPH: <strong>{result.current_net_total.replace(".",",")} Kč</strong></p>
       <p>Objednávky stejného zákazníka na stejné betonárně a ve stejném čase: {result.candidates.length}</p>
       {result.candidates.map(c=><p key={c.order_id}>{labels[c.status]??c.status} · {c.same_product_quantity?"Shodný beton a množství":"Jiné položky nebo množství"} · {c.order_id}</p>)}
-      <p>Prázdný výsledek neprokazuje, že nejde o duplicitu. Jiný čas, zákazník či betonárna nejsou porovnány. Služby, doručení, historické stavy a původ dokumentu stále vyžadují ruční kontrolu. Nic nebylo uloženo.</p></>}
+      <p>Prázdný výsledek neprokazuje, že nejde o duplicitu. Jiný čas, zákazník či betonárna nejsou porovnány. Služby, doručení, historické stavy a původ dokumentu stále vyžadují ruční kontrolu. Nic nebylo uloženo.</p>{canImport&&customer&&product&&row.id&&row.date&&row.time&&row.quantity&&row.status==="new"&&row.pump==="none"&&!row.warnings.some(w=>w!=="delivery_review")&&result.candidates.length===0&&<LegacyDraftTransfer key={plant+customer.id+product.id+row.id} base={base} request={request} sourceId={row.id} mapping={{plant_id:plant,customer_id:customer.id,product_id:product.id,quantity:row.quantity,scheduled_local:row.date+"T"+row.time}}/>}</>}
   </section>;
 }
