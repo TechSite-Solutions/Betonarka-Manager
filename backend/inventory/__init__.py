@@ -1,0 +1,1 @@
+# Plant-scoped inventory ledger.
