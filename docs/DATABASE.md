@@ -13,3 +13,5 @@ Actual model class names verified at source baseline 751b3702a6232c261f451d36684
 | [production](../backend/production/models.py) | RecipeRevision, ProductionJob, MaterialReservation, ProductionBatch, BatchInput, BatchVoid | Job links order and recipe; reservations planned; batch input links actual movements; narrow void compensates. |
 
 Read each app migrations directory for constraints/triggers and dependencies. Current migrations through core 0004, crm 0002, catalog 0002, orders 0002, transport 0002, inventory 0003, production 0004. See ERP-DEVELOPMENT for historical migration caveats (Phase 0 user model incompatible with direct unreviewed upgrade). Always migrate a disposable database first; preserve existing volumes; no destructive reset. No current production schema or real data.
+
+I-01A adds production.JobClosure (one-to-one job, expected version, request ID, immutable planned/produced snapshots, author/time/reason; partial quantity constraint, append-only DB trigger) via production migration 0005_job_closure. Additive only; do not roll back populated closure tables destructively. Migration execution/drift still pending.

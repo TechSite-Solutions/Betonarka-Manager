@@ -15,3 +15,5 @@ Earlier Phase 0–4G: see [ERP-DEVELOPMENT.md](ERP-DEVELOPMENT.md) and Git histo
 2026-12-02 — confirmed green 4K.2 run 46934534147 (109 backend tests), repeated 20/20 standalone parser scenarios, reconciled current status and prepared proposed I-01 design. Documentation only; V-4K remains blocked, no business code added.
 
 2026-12-02 — confirmed green 4K.3 CI run 46940674828 (110 tests twice, both frontend builds and isolated Compose cleanup). Verified canCorrect prop contract in current code. Documentation-only evidence update; strict exact-head gate still pending.
+
+2026-12-02 — I-01A backend and Czech UI source implementation; conservative pre-confirmation scope, explicit grant, reservation release, no stock/cost rewrite, regression tests. Full new-code CI pending; no merge/deployment.

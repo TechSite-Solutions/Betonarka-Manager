@@ -28,3 +28,6 @@ Current V-4K blocker: [issue #3](https://github.com/TechSite-Solutions/Betonarka
 After V-4K only: use [I-01-DESIGN.md](I-01-DESIGN.md) as the proposed design and acceptance checklist. No I-01 code has been implemented. Resolve policy decisions before posting real waste/returns.
 
 Latest evidence: see TESTING.md; green 4K.3 run 46940674828, 110/110 twice, both frontend builds successful. Reported missing canCorrect prop no longer exists in current source.
+
+## Current continuation — I-01A source implemented, verification pending
+Green full application evidence run 46940674828 at a91fafe23ac5e5dc6da2699a5e7ab7ba7bfff06f (110 tests twice). Recorded Git comparison to eb164e6c2bb55d9e8777145ba1bbc3866bd2266f found only docs and Windows helper differences, so application gate considered verified for starting this bounded task; Windows helper remains pending and no claim that later SHA was tested. I-01A adds new executable source, so exact-head full CI is now required before further implementation. No merge/deploy. I-01B/C remain planned; no real operational/accounting policy inferred.

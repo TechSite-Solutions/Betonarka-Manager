@@ -67,3 +67,5 @@ Source: [backend/config/urls.py](../backend/config/urls.py), baseline 751b3702a6
 | `api/v1/organizations/&lt;uuid:organization_id&gt;/production/&lt;uuid:plant_id&gt;/jobs/&lt;uuid:job_id&gt;/batches/&lt;uuid:batch_id&gt;/void/` | `job_views.void_batch` |
 
 Update this index when routes change; expand tested contracts before public/private external integrations. Financial data has separate permissions; do not bypass by using unscoped queries.
+
+I-01A addition: POST `api/v1/organizations/<uuid:organization_id>/production/<uuid:plant_id>/jobs/<uuid:job_id>/close/` → `job_views.close_partial`. Payload version, reason, request_id, confirm_partial=true; production.close plus scoped view prerequisites. Job serialization adds closure, closure_eligible, unmet_m3 and remaining_reserved for each material. Closed job remaining_m3=0. Batch options adds closed. Full validation pending.

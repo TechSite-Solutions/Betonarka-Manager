@@ -10,8 +10,8 @@ No deadlines or percentage invented. Status: IMPLEMENTED = code exists; VERIFIED
 | F-03 | IMPLEMENTED | Phase 3A–E orders, dispatch, trips, confirmation, route preview | F-02 |
 | F-04 | IMPLEMENTED | Phase 4A–G stock, recipes, reservations, actual batches, one warehouse, purchases, estimate | F-03 |
 | F-05 | IMPLEMENTED | Phase 4H–J inventory valuation, actual material costs and narrow batch void | F-04 |
-| V-4K | BLOCKED | Phase 4K.3 exact-head backend tests + migration drift + frontend build + Compose config and isolated execution; review since green 4K.2, record SHA/results, fix regressions | F-05 |
-| I-01 | PLANNED | [Proposed design](I-01-DESIGN.md): I-01A partial job closure, I-01B measured waste, I-01C return/disposition reconciliation; distinguish nonphysical void, document reasons, balance quantities/reservations, no duplicate consumption; regression tests | V-4K |
+| V-4K | APPLICATION VERIFIED; Windows helper pending | Phase 4K.3 exact-head backend tests + migration drift + frontend build + Compose config and isolated execution; review since green 4K.2, record SHA/results, fix regressions | F-05 |
+| I-01 | I-01A IMPLEMENTED; verification pending | [Proposed design](I-01-DESIGN.md): I-01A partial job closure, I-01B measured waste, I-01C return/disposition reconciliation; distinguish nonphysical void, document reasons, balance quantities/reservations, no duplicate consumption; regression tests | V-4K |
 | I-02 | PLANNED | Purchase returns/corrections and reconciliation across later movements; accountant-reviewed cost policy, immutable compensating events, unknown cost behavior; prevent duplicate document lines | I-01 |
 | I-03 | PLANNED | Full measured production cost model and order reconciliation; labor, energy, fuel, transport, freight/rebates, overhead, avoid double-counting; compare planned/actual with completeness flags | I-02 |
 | O-01 | PLANNED | Complete ERP planner parity: notes/tasks, read-only/edit, quick rescheduling, address/contact corrections, settings prefill, print; safe legacy JSON import preview/dedup/rollback | V-4K |
@@ -40,3 +40,6 @@ V-4K tracker: [issue #3](https://github.com/TechSite-Solutions/Betonarka-Manager
 Latest V-4K checkpoint: fully green 4K.2 run 46934534147 (109/109). Current 4K.3 isolated parser 20/20, integration and isolated Compose still unverified. I-01 design prepared only; implementation remains blocked by V-4K. No promotion.
 
 Latest gate evidence: 4K.3 run 46940674828 on a91fafe23ac5e5dc6da2699a5e7ab7ba7bfff06f green, 110/110 in both backend and isolated Compose; frontend builds passed. Reviewed HEAD differs only in docs and Windows validation script. Strict exact-head gate still pending; no application defect identified by this run. I-01 remains planned.
+
+## Current continuation — I-01A source implemented, verification pending
+Green full application evidence run 46940674828 at a91fafe23ac5e5dc6da2699a5e7ab7ba7bfff06f (110 tests twice). Recorded Git comparison to eb164e6c2bb55d9e8777145ba1bbc3866bd2266f found only docs and Windows helper differences, so application gate considered verified for starting this bounded task; Windows helper remains pending and no claim that later SHA was tested. I-01A adds new executable source, so exact-head full CI is now required before further implementation. No merge/deploy. I-01B/C remain planned; no real operational/accounting policy inferred.

@@ -49,3 +49,9 @@ Owner/plant manager: definition of usable output/waste, approved closure authori
 ## Gate and execution sequence
 
 V-4K exact current-head test evidence first. Then I-01A in one bounded change with migrations, service, permission, API/UI and tests; no new waste/return posting yet. I-01B and I-01C only after I-01A verified and relevant policies accepted. Each slice must preserve tenant isolation, organization lock, optimistic version, idempotency, append-only facts, Decimal precision, Czech UI and no changes to main/gh-pages. Report observed exact-SHA tests and limitations; do not merge/deploy. If policy or CI blocks a slice, record it and do not invent results.
+
+## I-01A implementation update
+Implemented limited closure before confirmation and departure; later order confirmation blocked until separate reconciliation. No change to plan or actual, no warehouse posting. Dedicated production.close grant, immutable event, Czech UI and regression tests. This is synthetic development, not approved operational policy. Full exact new-code CI pending.
+
+## Current continuation — I-01A source implemented, verification pending
+Green full application evidence run 46940674828 at a91fafe23ac5e5dc6da2699a5e7ab7ba7bfff06f (110 tests twice). Recorded Git comparison to eb164e6c2bb55d9e8777145ba1bbc3866bd2266f found only docs and Windows helper differences, so application gate considered verified for starting this bounded task; Windows helper remains pending and no claim that later SHA was tested. I-01A adds new executable source, so exact-head full CI is now required before further implementation. No merge/deploy. I-01B/C remain planned; no real operational/accounting policy inferred.
