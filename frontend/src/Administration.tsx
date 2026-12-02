@@ -7,7 +7,7 @@ type Module = { key: string; enabled: boolean; requires: string[] };
 type Event = { id: number; actor: string; action: string; object_type: string; object_id: string; before: object; after: object; reason: string; created_at: string };
 type Audit = { events: Event[]; page: number; has_next: boolean };
 type Request = <T>(url: string, data?: object) => Promise<T>;
-const labels: Record<string,string> = {"plants.manage":"Správa betonáren","members.manage":"Správa členů","modules.manage":"Správa modulů","audit.view":"Zobrazení auditu"};
+const labels: Record<string,string> = {"plants.manage":"Správa betonáren","members.manage":"Správa členů","modules.manage":"Správa modulů","audit.view":"Zobrazení auditu","crm.view":"Čtení zákazníků","crm.write":"Úprava zákazníků","crm.notes":"Interní poznámky zákazníků"};
 const roles: Record<string,string> = {owner:"Majitel",deputy:"Zástupce",staff:"Zaměstnanec"};
 const modules: Record<string,string> = {crm:"Zákazníci",catalog:"Produkty",pricing:"Ceníky",orders:"Objednávky",dispatch:"Dispečink",transport:"Doprava",production:"Výroba",inventory:"Sklad",invoicing:"Fakturace",payments:"Platby",documents:"Dokumenty",shop:"E-shop",analytics:"Analytika",integrations:"Integrace",employees:"Zaměstnanci"};
 function Permissions({value,onChange}:{value:string[],onChange:(v:string[])=>void}) {
@@ -99,7 +99,7 @@ export function Administration({id,allowed,owner,plants,request,onChanged}:{id:s
       {token&&<div role="status"><p>Jednorázový kód (platnost 24 hodin). Předejte jej osobně ověřenému zaměstnanci. Znovu se nezobrazí.</p><input readOnly value={token} aria-label="Kód pozvánky" style={{width:"100%"}}/><button onClick={()=>setToken("")}>Skrýt kód</button></div>}
       <h4>Pozvánky</h4>{invitations.map(i=><div key={i.id}>{i.username} · {roles[i.role]} · {i.consumed?"Přijata":i.revoked?"Zrušena":new Date(i.expires_at).getTime()<=Date.now()?"Vypršela":"Čeká na přijetí"} {(!i.consumed&&!i.revoked)&&<button disabled={busy} onClick={()=>void mutate("invitations/"+i.id+"/revoke/",{})}>Zrušit</button>}</div>)}
     </section>}
-    {can("modules.manage")&&<section><h3>Správa modulů</h3><p>Konfigurace budoucích funkcí, nikoli nasazené obchodní moduly.</p>
+    {can("modules.manage")&&<section><h3>Správa modulů</h3><p>CRM je dostupné ve vývojové verzi; ostatní moduly jsou zatím pouze konfigurace.</p>
       <label>Důvod změny <input value={moduleReason} maxLength={500} onChange={e=>setModuleReason(e.target.value)}/></label>
       {moduleStates.map(m=><div key={m.key} style={{padding:"8px 0",borderBottom:"1px solid #ddd"}}><strong>{modules[m.key]??m.key}</strong> · {m.enabled?"Zapnuto":"Vypnuto"}{" "}<button disabled={busy||!moduleReason.trim()} onClick={()=>void mutate("modules/",{key:m.key,enabled:!m.enabled,reason:moduleReason},()=>setModuleReason(""))}>{m.enabled?"Vypnout":"Zapnout"}</button>{m.requires.length>0&&<small style={{display:"block"}}>Vyžaduje: {m.requires.map(k=>modules[k]??k).join(", ")}</small>}</div>)}
     </section>}
