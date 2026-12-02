@@ -842,3 +842,67 @@ class ProductionTests(TestCase):
         self.assertEqual(response.status_code,200,response.content)
         self.assertEqual(BatchWasteObservation.objects.count(),1)
         self.assertEqual(Movement.objects.count(),before)
+
+    def test_raw_waste_observation_is_evidence_only_and_idempotent(self):
+        from .models import RawWasteObservation
+        from inventory.models import ValuationEvent
+        from core.models import AuditEvent
+        self.client.force_login(self.owner)
+        storage=self.stock(self.cement,"100")
+        path=self.base+"raw-waste/"
+        data={"storage_id":str(storage.pk),"request_id":str(uuid4()),"quantity":"5.125","unit":"kg",
+              "reference":"DEMO-RAW-LOSS-1","reason":"Measured synthetic loss","confirm_measured":True}
+        counts=(Movement.objects.count(),ValuationEvent.objects.count())
+        available=self.availability()
+        response=self.client.post(path,data,content_type="application/json")
+        self.assertEqual(response.status_code,200,response.content)
+        row=response.json()
+        self.assertEqual((row["quantity"],row["unit"],row["reconciliation_status"]),("5.125","kg","pending"))
+        self.assertFalse(row["ledger_posted_by_observation"])
+        self.assertEqual(self.client.post(path,data,content_type="application/json").json()["id"],row["id"])
+        self.assertEqual(self.client.post(path,{**data,"quantity":"6"},content_type="application/json").status_code,400)
+        self.assertEqual(self.client.post(path,{**data,"request_id":str(uuid4()),"reference":"demo-raw-loss-1"},content_type="application/json").status_code,400)
+        self.assertEqual(self.client.get(path).json()["observations"],[row])
+        self.assertEqual(RawWasteObservation.objects.count(),1)
+        self.assertEqual(AuditEvent.objects.filter(action="production.raw_waste_observed").count(),1)
+        self.assertEqual((Movement.objects.count(),ValuationEvent.objects.count()),counts)
+        self.assertEqual(self.availability(),available)
+        for mutate in (lambda: RawWasteObservation.objects.all().update(reason="Rewrite"),lambda: RawWasteObservation.objects.all().delete()):
+            with self.assertRaises(DatabaseError):
+                with transaction.atomic():
+                    mutate()
+
+    def test_raw_waste_observation_scope_permissions_and_validation(self):
+        from .models import RawWasteObservation
+        self.client.force_login(self.owner)
+        storage=self.stock(self.cement,"100")
+        other=self.stock(self.cement,"50",plant=self.b)
+        path=self.base+"raw-waste/"
+        data={"storage_id":str(storage.pk),"request_id":str(uuid4()),"quantity":"5","unit":"kg",
+              "reference":"DEMO-RAW-LOSS-2","reason":"Measured synthetic loss","confirm_measured":True}
+        for change in ({"quantity":"0"},{"quantity":"-1"},{"quantity":"0.0001"},{"quantity":5},{"unit":"t"},
+                       {"unit":[]},{"reference":"ß"*80},{"reason":""},{"confirm_measured":False}):
+            self.assertEqual(self.client.post(path,{**data,**change},content_type="application/json").status_code,400)
+        self.assertEqual(self.client.post(path,{**data,"storage_id":str(other.pk)},content_type="application/json").status_code,404)
+        self.client.force_login(self.worker)
+        self.assertEqual(self.client.get(path).status_code,200)
+        self.assertEqual(self.client.get(path+"options/").status_code,403)
+        self.assertEqual(self.client.post(path,data,content_type="application/json").status_code,403)
+        self.client.force_login(self.foreign)
+        self.assertEqual(self.client.get(path).status_code,404)
+        self.assertEqual(self.client.post(path,data,content_type="application/json").status_code,404)
+        self.client.force_login(self.owner)
+        csrf=Client(enforce_csrf_checks=True)
+        csrf.force_login(self.owner)
+        self.assertEqual(csrf.post(path,data,content_type="application/json").status_code,403)
+        set_module(self.owner,self.org,"inventory",False,"Synthetic disable")
+        self.assertEqual(self.client.post(path,data,content_type="application/json").status_code,403)
+        set_module(self.owner,self.org,"inventory",True,"Synthetic enable")
+        self.assertEqual(RawWasteObservation.objects.count(),0)
+        recorder=get_user_model().objects.create_user(username="synthetic-raw-loss-recorder")
+        add_member(self.owner,self.org,recorder,permissions=["production.view","production.raw_waste.record","inventory.view"],all_plants=False,plant_ids=[str(self.a.pk)])
+        self.client.force_login(recorder)
+        self.assertEqual(self.client.get(path+"options/").json()["storages"][0]["id"],str(storage.pk))
+        self.assertEqual(self.client.get(self.other_base+"raw-waste/").status_code,403)
+        self.assertEqual(self.client.post(path,data,content_type="application/json").status_code,200)
+        self.assertEqual(RawWasteObservation.objects.count(),1)

@@ -113,3 +113,25 @@ class BatchWasteObservation(models.Model):
     created_at=models.DateTimeField(auto_now_add=True)
     class Meta:
         constraints=[models.CheckConstraint(condition=models.Q(quantity_m3__gt=0),name="production_waste_positive")]
+
+
+class RawWasteObservation(models.Model):
+    """Measured raw material loss awaiting reconciliation; never a ledger movement."""
+    id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    plant=models.ForeignKey("core.Plant",on_delete=models.PROTECT,related_name="raw_waste_observations")
+    storage=models.ForeignKey("inventory.Storage",on_delete=models.PROTECT,related_name="raw_waste_observations")
+    request_id=models.UUIDField()
+    reference=models.CharField(max_length=80)
+    quantity=models.DecimalField(max_digits=15,decimal_places=3)
+    unit=models.CharField(max_length=8)
+    reason=models.CharField(max_length=500)
+    author=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    created_at=models.DateTimeField(auto_now_add=True)
+    class Meta:
+        ordering=["-created_at","id"]
+        constraints=[
+            models.CheckConstraint(condition=models.Q(quantity__gt=0),name="production_raw_waste_positive"),
+            models.CheckConstraint(condition=models.Q(unit__in=["kg","t","m3"]),name="production_raw_waste_unit"),
+            models.UniqueConstraint(fields=["plant","reference"],name="production_raw_waste_reference_unique"),
+            models.UniqueConstraint(fields=["plant","request_id"],name="production_raw_waste_request_unique"),
+        ]

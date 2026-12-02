@@ -24,3 +24,5 @@ D-14 (engineering sequencing, 2026-12-02): application evidence may be inherited
 D-15 (proposed limited policy): I-01A partial unconfirmed, undeparted job closure, no automatic order settlement or reopening; block subsequent confirmation until reconciliation. Manager approval needed for operational use.
 
 D-16 (proposed limited policy): one measured concrete waste observation per existing batch before confirmation/departure, no raw-stock or monetary posting, block void and subsequent confirmation pending reconciliation. No inference of usable quantity; real operational use and correction/disposition require approval.
+
+D-17 (proposed limited policy): raw material loss measurement registry only; pending reconciliation, not an inventory issue. No inference from book balance; no automatic cost, cross-source match, correction or disposal. Posting requires traceable nonduplicate stock issue and agreed policy; synthetic development only.

@@ -23,3 +23,5 @@ Earlier Phase 0–4G: see [ERP-DEVELOPMENT.md](ERP-DEVELOPMENT.md) and Git histo
 2026-12-02 — I-01A validation audit: 10006/10006 isolated reservation arithmetic cases passed; opened issue #4, no application changes and no promotion pending full CI.
 
 2026-12-02 — I-01A verified 115 tests twice (run 46949859559); I-01B.1 evidence-only concrete waste observation and Czech form added, exact new-code validation pending.
+
+2026-12-02 — I-01B.1 verified 117 tests twice, run 46951516179; I-01B.2a evidence-only raw material loss registry and Czech UI, exact new-code validation pending.
