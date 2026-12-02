@@ -14,6 +14,7 @@ def health(request):
 
 from core import views, admin_views, invitation_views, account_views
 from crm import views as crm_views, commercial
+from catalog import views as catalog_views
 
 urlpatterns = [
     path("api/v1/health/", health),
@@ -40,4 +41,8 @@ urlpatterns = [
     path("api/v1/organizations/<uuid:organization_id>/customers/<uuid:customer_id>/notes/", crm_views.notes),
     path("api/v1/organizations/<uuid:organization_id>/customers/<uuid:customer_id>/terms/", commercial.terms),
     path("api/v1/organizations/<uuid:organization_id>/customers/<uuid:customer_id>/<str:kind>/", crm_views.child),
+    path("api/v1/organizations/<uuid:organization_id>/products/", catalog_views.products),
+    path("api/v1/organizations/<uuid:organization_id>/products/<uuid:product_id>/", catalog_views.product),
+    path("api/v1/organizations/<uuid:organization_id>/products/<uuid:product_id>/prices/", catalog_views.prices),
+    path("api/v1/organizations/<uuid:organization_id>/products/<uuid:product_id>/prices/<uuid:customer_id>/", catalog_views.prices),
 ]
