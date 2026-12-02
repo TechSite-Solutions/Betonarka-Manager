@@ -140,3 +140,113 @@ class ProductionTests(TestCase):
         self.assertEqual(c.post(self.base+"recipes/"+str(self.c25.pk)+"/",{},content_type="application/json").status_code,403)
         set_module(self.owner,self.org,"production",False,"Disable")
         self.assertEqual(self.demand().status_code,403)
+
+    def job_payload(self,order,recipe,product=None,**changes):
+        return {"order_id":str(order.pk),"order_version":2,"recipe_id":recipe["id"],
+            "product_id":str((product or self.c25).pk),"reason":"Synthetic allocation",
+            "request_id":str(uuid4()),**changes}
+
+    def reserve_job(self,payload,base=None):
+        return self.client.post((base or self.base)+"jobs/",payload,content_type="application/json")
+
+    def availability(self):
+        r=self.client.get(self.base+"availability/")
+        self.assertEqual(r.status_code,200,r.content)
+        return {x["sku"]:x for x in r.json()["materials"]}
+
+    def test_job_reservation_exact_retry_and_release(self):
+        from .models import ProductionJob,MaterialReservation
+        self.client.force_login(self.worker)
+        recipe=self.recipe().json()
+        self.stock(self.cement,"3500")
+        self.stock(self.sand,"10")
+        a=self.order(self.c25,"10")
+        b=self.order(self.c25,"2")
+        before=Movement.objects.count()
+        payload=self.job_payload(a,recipe)
+        options=self.client.get(self.base+"jobs/options/"+str(a.pk)+"/").json()
+        self.assertTrue(options["eligible"])
+        self.assertEqual(options["order_version"],2)
+        r=self.reserve_job(payload)
+        self.assertEqual(r.status_code,201,r.content)
+        job=r.json()
+        self.assertEqual(job["recipe_version"],1)
+        self.assertEqual(self.reserve_job(payload).json()["id"],job["id"])
+        self.assertEqual(self.reserve_job({**payload,"reason":"Different"}).status_code,400)
+        self.assertEqual(self.reserve_job(self.job_payload(a,recipe)).status_code,400)
+        available=self.availability()
+        self.assertEqual(available["DEMO-CEMENT"]["known_stock"],"3500.000")
+        self.assertEqual(available["DEMO-CEMENT"]["reserved"],"3000.000")
+        self.assertEqual(available["DEMO-CEMENT"]["available"],"500.000")
+        self.assertEqual(self.reserve_job(self.job_payload(b,recipe)).status_code,400)
+        self.assertEqual(ProductionJob.objects.count(),1)
+        self.assertEqual(MaterialReservation.objects.count(),2)
+        self.assertEqual(Movement.objects.count(),before)
+        self.assertEqual(self.recipe(version=1,ingredients=[{"product_id":str(self.cement.pk),"per_m3":"200"}]).status_code,201)
+        saved=self.client.get(self.base+"jobs/").json()["jobs"][0]
+        self.assertEqual(saved["recipe_version"],1)
+        self.assertEqual({m["name"]:m["quantity"] for m in saved["materials"]}[self.cement.name],"3000.000")
+        self.assertEqual(self.reserve_job(self.job_payload(b,recipe)).status_code,400)
+        r=self.client.post(self.base+"jobs/"+job["id"]+"/cancel/",{"version":1,"reason":"Release"},content_type="application/json")
+        self.assertEqual(r.status_code,200,r.content)
+        self.assertTrue(r.json()["cancelled"])
+        self.assertEqual(self.availability()["DEMO-CEMENT"]["available"],"3500.000")
+        self.assertEqual(Movement.objects.count(),before)
+        self.assertEqual(self.client.get(self.base+"jobs/?active=1").json()["jobs"],[])
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                MaterialReservation.objects.filter(job_id=job["id"]).update(quantity=1)
+
+    def test_stock_count_can_reveal_uncovered_reservations(self):
+        self.client.force_login(self.worker)
+        recipe=self.recipe().json()
+        storage=self.stock(self.cement,"4000")
+        self.stock(self.sand,"10")
+        o=self.order(self.c25,"10")
+        r=self.reserve_job(self.job_payload(o,recipe))
+        self.assertEqual(r.status_code,201,r.content)
+        post_movement(self.owner,self.org,self.a.pk,storage.pk,{"kind":"count","sequence":1,"quantity":"2500","request_id":str(uuid4()),"reason":"Synthetic recount"})
+        row=self.availability()["DEMO-CEMENT"]
+        self.assertEqual(row["known_stock"],"2500.000")
+        self.assertEqual(row["reserved"],"3000.000")
+        self.assertEqual(row["available"],"0.000")
+        self.assertEqual(row["deficit"],"500.000")
+
+    def test_job_scope_stale_and_unknown_stock(self):
+        self.client.force_login(self.worker)
+        recipe=self.recipe().json()
+        self.stock(self.cement,"4000")
+        self.stock(self.sand)
+        a=self.order(self.c25,"10")
+        other=self.order(self.c25,"1",plant=self.b)
+        draft=self.order(self.c25,"1",status="draft")
+        self.assertEqual(self.reserve_job(self.job_payload(a,recipe)).status_code,400)
+        self.assertIsNone(self.availability()["DEMO-SAND"]["available"])
+        self.assertEqual(self.reserve_job(self.job_payload(a,recipe,order_version=1)).status_code,400)
+        self.assertEqual(self.reserve_job(self.job_payload(other,recipe)).status_code,404)
+        self.assertEqual(self.reserve_job(self.job_payload(a,recipe),self.other_base).status_code,403)
+        self.assertEqual(self.reserve_job(self.job_payload(draft,recipe,order_version=1)).status_code,400)
+        self.client.force_login(self.reader)
+        self.assertEqual(self.client.get(self.base+"availability/").status_code,403)
+        self.assertEqual(self.reserve_job(self.job_payload(a,recipe)).status_code,403)
+        self.client.force_login(self.foreign)
+        self.assertEqual(self.reserve_job(self.job_payload(a,recipe)).status_code,404)
+        c=Client(enforce_csrf_checks=True)
+        c.force_login(self.worker)
+        self.assertEqual(c.post(self.base+"jobs/",self.job_payload(a,recipe),content_type="application/json").status_code,403)
+
+    def test_order_change_requires_job_release(self):
+        self.client.force_login(self.owner)
+        recipe=self.recipe().json()
+        self.stock(self.cement,"4000")
+        self.stock(self.sand,"10")
+        o=self.order(self.c25,"10")
+        r=self.reserve_job(self.job_payload(o,recipe))
+        self.assertEqual(r.status_code,201,r.content)
+        job=r.json()
+        url=f"/api/v1/organizations/{self.org.pk}/orders/{o.pk}/"
+        payload={"version":2,"scheduled_local":"2027-01-06T09:00","reason":"Move"}
+        self.assertEqual(self.client.post(url,payload,content_type="application/json").status_code,400)
+        self.assertEqual(self.client.post(self.base+"jobs/"+job["id"]+"/cancel/",{"version":2,"reason":"Stale"},content_type="application/json").status_code,400)
+        self.assertEqual(self.client.post(self.base+"jobs/"+job["id"]+"/cancel/",{"version":1,"reason":"Release"},content_type="application/json").status_code,200)
+        self.assertEqual(self.client.post(url,payload,content_type="application/json").status_code,200)
