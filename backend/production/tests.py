@@ -623,3 +623,12 @@ class ProductionTests(TestCase):
         self.assertEqual(r.status_code,400,r.content)
         self.assertEqual(BatchVoid.objects.count(),0)
         self.assertEqual(Movement.objects.count(),before)
+
+    def test_batch_reference_normalization_rejects_expansion(self):
+        from .models import ProductionBatch
+        job,url,payload,cement,sand=self.prepare_batch()
+        before=Movement.objects.count()
+        r=self.record_batch(url,{**payload,"reference":"ß"*80})
+        self.assertEqual(r.status_code,400,r.content)
+        self.assertEqual(ProductionBatch.objects.count(),0)
+        self.assertEqual(Movement.objects.count(),before)
