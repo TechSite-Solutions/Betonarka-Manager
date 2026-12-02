@@ -7,7 +7,7 @@ type Module = { key: string; enabled: boolean; requires: string[] };
 type Event = { id: number; actor: string; action: string; object_type: string; object_id: string; before: object; after: object; reason: string; created_at: string };
 type Audit = { events: Event[]; page: number; has_next: boolean };
 type Request = <T>(url: string, data?: object) => Promise<T>;
-const labels: Record<string,string> = {"plants.manage":"Správa betonáren","members.manage":"Správa členů","modules.manage":"Správa modulů","audit.view":"Zobrazení auditu","crm.view":"Čtení zákazníků","crm.write":"Úprava zákazníků","crm.notes":"Interní poznámky zákazníků"};
+const labels: Record<string,string> = {"plants.manage":"Správa betonáren","members.manage":"Správa členů","modules.manage":"Správa modulů","audit.view":"Zobrazení auditu","crm.view":"Čtení zákazníků","crm.write":"Úprava zákazníků","crm.notes":"Interní poznámky zákazníků","crm.terms.view":"Čtení obchodních podmínek","crm.terms.write":"Úprava obchodních podmínek"};
 const roles: Record<string,string> = {owner:"Majitel",deputy:"Zástupce",staff:"Zaměstnanec"};
 const modules: Record<string,string> = {crm:"Zákazníci",catalog:"Produkty",pricing:"Ceníky",orders:"Objednávky",dispatch:"Dispečink",transport:"Doprava",production:"Výroba",inventory:"Sklad",invoicing:"Fakturace",payments:"Platby",documents:"Dokumenty",shop:"E-shop",analytics:"Analytika",integrations:"Integrace",employees:"Zaměstnanci"};
 function Permissions({value,onChange}:{value:string[],onChange:(v:string[])=>void}) {
