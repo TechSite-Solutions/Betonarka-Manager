@@ -532,3 +532,79 @@ class ProductionTests(TestCase):
         self.assertEqual(self.client.get(self.base+"orders/"+str(other.pk)+"/actual-costs/").status_code,404)
         self.client.force_login(self.foreign)
         self.assertEqual(self.client.get(report_url).status_code,404)
+
+    def test_batch_void_restores_stock_value_and_reservations(self):
+        from .models import BatchVoid,ProductionJob,ProductionBatch
+        from inventory.valuation import latest
+        job,url,payload,cement,sand=self.prepare_batch()
+        self.initialize_material_value(self.cement,"8000","4000")
+        self.initialize_material_value(self.sand,"4000","10")
+        r=self.record_batch(url,payload)
+        self.assertEqual(r.status_code,201,r.content)
+        batch=r.json()
+        self.assertIsNone(batch["void"])
+        path=url+"batches/"+batch["id"]+"/void/"
+        data={"version":2,"reason":"Duplicate entry; no physical production","confirm_not_produced":True}
+        response=self.client.post(path,data,content_type="application/json")
+        self.assertEqual(response.status_code,200,response.content)
+        self.assertIsNotNone(response.json()["void"])
+        self.assertEqual(self.client.post(path,data,content_type="application/json").json()["void"]["id"],response.json()["void"]["id"])
+        self.assertEqual(BatchVoid.objects.count(),1)
+        self.assertEqual(ProductionBatch.objects.count(),1)
+        self.assertEqual(ProductionJob.objects.get(pk=job["id"]).produced_m3,0)
+        self.assertEqual(ProductionJob.objects.get(pk=job["id"]).version,3)
+        row=self.availability()["DEMO-CEMENT"]
+        self.assertEqual(row["known_stock"],"4000.000")
+        self.assertEqual(row["reserved"],"3000.000")
+        self.assertEqual(row["available"],"1000.000")
+        self.assertEqual(str(latest(self.a,self.cement.pk).value),"8000.00")
+        self.assertEqual(str(latest(self.a,self.sand.pk).value),"4000.00")
+        self.assertEqual(Movement.objects.filter(kind="reversal").count(),2)
+        report=self.client.get(self.base+"orders/"+job["order_id"]+"/actual-costs/").json()
+        self.assertEqual(report["produced_m3"],"0.000")
+        self.assertIsNone(report["actual_cost"])
+        self.assertEqual(report["batches"],[])
+        self.assertEqual(self.client.get(url+"batches/").json()["batches"][0]["void"]["reason"],data["reason"])
+        self.assertEqual(self.record_batch(url,payload).json()["void"]["id"],response.json()["void"]["id"])
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                BatchVoid.objects.all().update(reason="Rewrite")
+        replacement={**payload,"reference":"REPLACEMENT","version":3,"request_id":str(uuid4()),
+            "inputs":[{**i,"sequence":3} for i in payload["inputs"]]}
+        r=self.record_batch(url,replacement)
+        self.assertEqual(r.status_code,201,r.content)
+
+    def test_batch_void_rejects_later_pool_movement_and_unauthorized_requests(self):
+        from .models import BatchVoid,ProductionJob
+        job,url,payload,cement,sand=self.prepare_batch()
+        r=self.record_batch(url,payload)
+        self.assertEqual(r.status_code,201,r.content)
+        path=url+"batches/"+r.json()["id"]+"/void/"
+        data={"version":2,"reason":"Synthetic correction","confirm_not_produced":True}
+        for change in [{"version":1},{"confirm_not_produced":False},{"reason":""}]:
+            self.assertEqual(self.client.post(path,{**data,**change},content_type="application/json").status_code,400)
+        self.client.force_login(self.worker)
+        self.assertEqual(self.client.post(path,data,content_type="application/json").status_code,403)
+        self.client.force_login(self.owner)
+        c=Client(enforce_csrf_checks=True)
+        c.force_login(self.owner)
+        self.assertEqual(c.post(path,data,content_type="application/json").status_code,403)
+        self.stock(self.cement,"10",code="ADDITIONAL-SILO")
+        count=Movement.objects.count()
+        self.assertEqual(self.client.post(path,data,content_type="application/json").status_code,400)
+        self.assertEqual(BatchVoid.objects.count(),0)
+        self.assertEqual(Movement.objects.count(),count)
+        self.assertEqual(ProductionJob.objects.get(pk=job["id"]).produced_m3,4)
+        self.assertEqual(self.client.post(path.replace(self.base,self.other_base),data,content_type="application/json").status_code,404)
+
+    def test_batch_void_does_not_invent_unknown_value(self):
+        from inventory.valuation import latest
+        job,url,payload,cement,sand=self.prepare_batch()
+        r=self.record_batch(url,payload)
+        self.assertEqual(r.status_code,201,r.content)
+        path=url+"batches/"+r.json()["id"]+"/void/"
+        r=self.client.post(path,{"version":2,"reason":"Synthetic incorrect entry","confirm_not_produced":True},content_type="application/json")
+        self.assertEqual(r.status_code,200,r.content)
+        self.assertIsNone(latest(self.a,self.cement.pk).value)
+        self.assertIsNone(latest(self.a,self.sand.pk).value)
+        self.assertEqual(self.availability()["DEMO-CEMENT"]["known_stock"],"4000.000")
