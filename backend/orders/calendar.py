@@ -4,6 +4,9 @@ from datetime import date, timedelta
 from decimal import Decimal
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import JsonResponse
+from django.db.models import Prefetch
+from transport.models import Trip
+from transport.progress import progress
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 from core.admin_views import scoped, fail
@@ -35,7 +38,7 @@ def weekly(actor,org,plant_id,week):
         raise ValidationError("Vyberte pondělí platného týdne.") from exc
     lower=schedule(start.isoformat()+"T00:00",plant)
     upper=schedule(end.isoformat()+"T00:00",plant)
-    records=list(queryset.filter(plant=plant,scheduled_at__gte=lower,scheduled_at__lt=upper)[:MAX_ORDERS+1])
+    records=list(queryset.filter(plant=plant,scheduled_at__gte=lower,scheduled_at__lt=upper).prefetch_related(Prefetch("trips",queryset=Trip.objects.filter(cancelled=False),to_attr="fulfillment_trips"))[:MAX_ORDERS+1])
     if len(records)>MAX_ORDERS:
         raise ValidationError("Týden obsahuje více než 1000 objednávek. Použijte seznam objednávek.")
     from zoneinfo import ZoneInfo
@@ -65,7 +68,7 @@ def weekly(actor,org,plant_id,week):
         day["orders"].append({"id":str(o.pk),"version":o.version,"status":o.status,
             "scheduled_local":local.strftime("%Y-%m-%dT%H:%M"),"customer_name":snap["customer_name"],
             "customer_code":snap["customer_code"],"items":items,"concrete_m3":volume(concrete),
-            "unclassified":unknown})
+            "unclassified":unknown,"fulfillment":progress(o,o.fulfillment_trips)})
     for day in days.values():
         day["planned_m3"]=volume(day.pop("planned"))
         day["draft_m3"]=volume(day.pop("draft"))
