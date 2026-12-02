@@ -31,6 +31,7 @@ class ProductionTests(TestCase):
         cls.sand=create_product(cls.owner,cls.org,{"sku":"DEMO-SAND","name":"Synthetic sand","category":"material","unit":"t"})
         cls.c25=create_product(cls.owner,cls.org,{"sku":"DEMO-C25","name":"Synthetic concrete A","category":"concrete","unit":"m3"})
         cls.c20=create_product(cls.owner,cls.org,{"sku":"DEMO-C20","name":"Synthetic concrete B","category":"concrete","unit":"m3"})
+        set_module(cls.foreign,cls.other,"catalog",True,"Test enable foreign catalog")
         cls.foreign_product=create_product(cls.foreign,cls.other,{"sku":"DEMO-OTHER","name":"Other synthetic material","category":"material","unit":"kg"})
         cls.customer=create_customer(cls.owner,cls.org,{"kind":"company","name":"Synthetic customer"})
         for p in (cls.c25,cls.c20):
