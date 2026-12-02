@@ -35,3 +35,17 @@ class PriceRevision(models.Model):
             models.UniqueConstraint(fields=["product","customer","version"],condition=Q(customer__isnull=False),name="catalog_unique_customer_revision"),
             models.CheckConstraint(condition=Q(unit_price__isnull=True)|Q(unit_price__gte=0),name="catalog_price_nonnegative"),
         ]
+
+class Calculation(models.Model):
+    """Immutable net-price quotation snapshot; not a confirmed order."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    organization = models.ForeignKey("core.Organization",on_delete=models.PROTECT,related_name="calculations")
+    customer = models.ForeignKey("crm.Customer",on_delete=models.PROTECT,related_name="calculations")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    request_id = models.UUIDField()
+    fingerprint = models.CharField(max_length=64)
+    snapshot = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        ordering = ["-created_at","id"]
+        constraints = [models.UniqueConstraint(fields=["organization","request_id"],name="catalog_unique_calc_request")]
