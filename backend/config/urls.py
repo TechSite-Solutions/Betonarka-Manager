@@ -80,4 +80,5 @@ urlpatterns = [
     path("api/v1/organizations/<uuid:organization_id>/production/<uuid:plant_id>/costs/<uuid:product_id>/", production_views.cost_estimate),
     path("api/v1/organizations/<uuid:organization_id>/inventory/<uuid:plant_id>/valuation/", valuation_views.overview),
     path("api/v1/organizations/<uuid:organization_id>/inventory/<uuid:plant_id>/valuation/<uuid:product_id>/checkpoint/", valuation_views.checkpoint),
+    path("api/v1/organizations/<uuid:organization_id>/production/<uuid:plant_id>/orders/<uuid:order_id>/actual-costs/", job_views.actual_costs),
 ]
