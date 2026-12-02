@@ -21,7 +21,7 @@ def get_job(plant,job_id):
     return j
 
 def batch_rows(job):
-    return job.batches.select_related("author").prefetch_related("inputs__movement__storage__product")
+    return job.batches.select_related("author","void_record__author").prefetch_related("inputs__movement__storage__product")
 
 def serialize(b):
     totals={}
@@ -38,7 +38,8 @@ def serialize(b):
         actual=totals[i["product_id"]]
         variances.append({"product_id":i["product_id"],"name":i["name"],"unit":i["unit"],
             "norm":format(planned,".6f"),"actual":fmt(actual),"difference":format(actual-planned,".6f")})
-    return {"id":str(b.pk),"reference":b.reference,"quantity_m3":fmt(b.quantity_m3),"reason":b.reason,
+    void=getattr(b,"void_record",None)
+    return {"void":({"id":str(void.pk),"reason":void.reason,"author":void.author.username,"created_at":void.created_at.isoformat()} if void else None),"id":str(b.pk),"reference":b.reference,"quantity_m3":fmt(b.quantity_m3),"reason":b.reason,
         "created_at":b.created_at.isoformat(),"author":b.author.username,"inputs":lines,"variances":variances}
 
 @transaction.atomic
