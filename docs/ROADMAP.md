@@ -28,18 +28,20 @@ No deadlines or percentage invented. Status: IMPLEMENTED = code exists; VERIFIED
 | P-01 | PLANNED | Owner-authorized private pilot with accepted scope, training, data migration and verified rollback; no auto-deploy | S-02, sign-offs for enabled modules |
 
 ## Execution order
-First V-4K. Next I-01, I-02, I-03; prioritize O-01/O-02 alongside them only as explicit bounded tasks. Then financial documents, portal, analytics, integrations and security/staging gates as dependencies permit. Security and integration discovery may be advanced only with explicit scope after validation; release gates remain mandatory. No unrequested parallel refactor.
+Current: I-01A exact new-code validation. Windows helper verification separately pending. After I-01A passes, continue I-01B/C, then I-02, I-03; prioritize O-01/O-02 alongside them only as explicit bounded tasks. Then financial documents, portal, analytics, integrations and security/staging gates as dependencies permit. Security and integration discovery may be advanced only with explicit scope after validation; release gates remain mandatory. No unrequested parallel refactor.
 
 ## Definition of done per task
 Requirements traced; review current code; backend and Czech UI where applicable; permissions and negative tests; Decimal/version/idempotency/audit/data invariants; migration + rollback/backups; exact-SHA test evidence; docs update; known limitations and next task. Production acceptance is separate. Change status only with evidence, never based solely on code presence.
 
-**V-4K checkpoint (Phase 4K.3):** malformed JSON and explicit depth cap regression fixes, isolated Compose CI job, refreshed intermediate 4J evidence. Standalone parser check 15/15; not full validation. Do not start I-01 until exact-head gate passes.
+**Historical V-4K checkpoint (Phase 4K.3):** malformed JSON and explicit depth cap regression fixes, isolated Compose CI job, refreshed intermediate 4J evidence. Standalone parser check 15/15; not full validation. Do not start I-01 until exact-head gate passes.
 
-V-4K tracker: [issue #3](https://github.com/TechSite-Solutions/Betonarka-Manager/issues/3). 109 backend tests logged OK on earlier SHA despite cancelled workflow, 20/20 isolated parser checks on transcribed 4K.3 code. Exact-head full validation still required; status unchanged BLOCKED.
+Historical V-4K tracker: [issue #3](https://github.com/TechSite-Solutions/Betonarka-Manager/issues/3). 109 backend tests logged OK on earlier SHA despite cancelled workflow, 20/20 isolated parser checks on transcribed 4K.3 code. Exact-head full validation still required; status unchanged BLOCKED.
 
-Latest V-4K checkpoint: fully green 4K.2 run 46934534147 (109/109). Current 4K.3 isolated parser 20/20, integration and isolated Compose still unverified. I-01 design prepared only; implementation remains blocked by V-4K. No promotion.
+Historical V-4K checkpoint: fully green 4K.2 run 46934534147 (109/109). Current 4K.3 isolated parser 20/20, integration and isolated Compose still unverified. I-01 design prepared only; implementation remains blocked by V-4K. No promotion.
 
-Latest gate evidence: 4K.3 run 46940674828 on a91fafe23ac5e5dc6da2699a5e7ab7ba7bfff06f green, 110/110 in both backend and isolated Compose; frontend builds passed. Reviewed HEAD differs only in docs and Windows validation script. Strict exact-head gate still pending; no application defect identified by this run. I-01 remains planned.
+Historical gate evidence: 4K.3 run 46940674828 on a91fafe23ac5e5dc6da2699a5e7ab7ba7bfff06f green, 110/110 in both backend and isolated Compose; frontend builds passed. Reviewed HEAD differs only in docs and Windows validation script. Strict exact-head gate still pending; no application defect identified by this run. I-01 remains planned.
 
 ## Current continuation — I-01A source implemented, verification pending
 Green full application evidence run 46940674828 at a91fafe23ac5e5dc6da2699a5e7ab7ba7bfff06f (110 tests twice). Recorded Git comparison to eb164e6c2bb55d9e8777145ba1bbc3866bd2266f found only docs and Windows helper differences, so application gate considered verified for starting this bounded task; Windows helper remains pending and no claim that later SHA was tested. I-01A adds new executable source, so exact-head full CI is now required before further implementation. No merge/deploy. I-01B/C remain planned; no real operational/accounting policy inferred.
+
+**Current next task:** I-01A executable source checkpoint: c10152e4cf7f71612ee566c30fcc91b537920607; exact-head CI queries returned no runs during review. Last green source a91fafe23ac5e5dc6da2699a5e7ab7ba7bfff06f, run 46940674828 (110 tests twice). That evidence was accepted for the unchanged pre-I-01A application after Git comparison, NOT for I-01A. Windows helper remains separately pending issue #3. No new business slice, merge or deployment until I-01A full CI and review.

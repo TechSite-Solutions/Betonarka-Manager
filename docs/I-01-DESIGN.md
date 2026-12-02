@@ -1,6 +1,6 @@
 # I-01 — production closure, measured waste, returns and reconciliation
 
-Status: PROPOSED DESIGN ONLY, 2026-12-02. Dependency: V-4K must pass before implementation. Baseline reviewed: 75231305f7c1a9372bcc291cb51c60ee79869b5e. Scope R-06/R-08/R-09/R-10/R-14. The following is an engineering proposal, not approved accounting, operational or environmental policy. No migrations, endpoints or UI exist for this proposal yet.
+Status: I-01A implemented in source, verification pending; I-01B/C remain proposed, 2026-12-02. Baseline reviewed: 75231305f7c1a9372bcc291cb51c60ee79869b5e. Scope R-06/R-08/R-09/R-10/R-14. The following is an engineering proposal, not approved accounting, operational or environmental policy. Original design follows; I-01A implementation differs by additionally requiring unconfirmed order and blocking subsequent confirmation. See implementation update below.
 
 ## Source constraints verified in review
 
@@ -55,3 +55,5 @@ Implemented limited closure before confirmation and departure; later order confi
 
 ## Current continuation — I-01A source implemented, verification pending
 Green full application evidence run 46940674828 at a91fafe23ac5e5dc6da2699a5e7ab7ba7bfff06f (110 tests twice). Recorded Git comparison to eb164e6c2bb55d9e8777145ba1bbc3866bd2266f found only docs and Windows helper differences, so application gate considered verified for starting this bounded task; Windows helper remains pending and no claim that later SHA was tested. I-01A adds new executable source, so exact-head full CI is now required before further implementation. No merge/deploy. I-01B/C remain planned; no real operational/accounting policy inferred.
+
+I-01A executable source checkpoint: c10152e4cf7f71612ee566c30fcc91b537920607; exact-head CI queries returned no runs during review. Last green source a91fafe23ac5e5dc6da2699a5e7ab7ba7bfff06f, run 46940674828 (110 tests twice). That evidence was accepted for the unchanged pre-I-01A application after Git comparison, NOT for I-01A. Windows helper remains separately pending issue #3. No new business slice, merge or deployment until I-01A full CI and review.

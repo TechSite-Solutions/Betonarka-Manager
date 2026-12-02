@@ -252,3 +252,7 @@ This is an emergency development procedure, not a self-service reset. It does no
 
 ### V-4K evidence reconciliation
 Completed 4K.2 run 46934534147 at 751b3702a6232c261f451d36684e75fcb750d99e: 109 backend tests in 28.371s OK, migrations/drift/frontend/development Compose config green. Current 4K.3 baseline 75231305f7c1a9372bcc291cb51c60ee79869b5e changes only shared JSON parser, regression, validation tooling and docs relative to it. Standalone transcribed parser 20/20 again; no actual Django/PostgreSQL/Compose current-head run. See TESTING and issue #3. I-01 design prepared, implementation not started.
+
+## I-01A — partial production closure
+I-01A executable source checkpoint: c10152e4cf7f71612ee566c30fcc91b537920607; exact-head CI queries returned no runs during review. Last green source a91fafe23ac5e5dc6da2699a5e7ab7ba7bfff06f, run 46940674828 (110 tests twice). That evidence was accepted for the unchanged pre-I-01A application after Git comparison, NOT for I-01A. Windows helper remains separately pending issue #3. No new business slice, merge or deployment until I-01A full CI and review.
+Additive immutable JobClosure, dedicated scoped grant, idempotent API and Czech form. Release planned reserve, no stock/cost rewrite; preserve original plan and output, prevent new batch/void and subsequent order confirmation. Regression methods added but not executed. No waste/returns, no real data, no production deployment.

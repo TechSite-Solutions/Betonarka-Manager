@@ -19,3 +19,6 @@
 | D-13 | Documentation proposal | Repository is canonical handover; numbered requirements, task IDs and test evidence maintained each session. Roadmap ordering after 4K is engineering proposal, not fixed deadline or signed specification. |
 
 Unresolved: accounting method approval, return/waste policies, portal identity, production security and recovery, employee metrics, vendor access, hosting, brand. See REQUIREMENTS. Do not invent business decisions.
+
+D-14 (engineering sequencing, 2026-12-02): application evidence may be inherited across documented Git comparison proving identical source, tests, migrations, dependencies, applicable workflow and Compose. Platform helper separately pending. Applied once to green a91fafe before I-01A; cannot apply across new code. Exact new-code CI and review required before next business slice or merge.
+D-15 (proposed limited policy): I-01A partial unconfirmed, undeparted job closure, no automatic order settlement or reopening; block subsequent confirmation until reconciliation. Manager approval needed for operational use.
