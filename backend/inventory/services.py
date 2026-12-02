@@ -131,6 +131,9 @@ def post_movement(actor,org,plant_id,storage_id,data):
         balance=amount
         delta=balance-(prior if prior is not None else ZERO)
     elif kind=="reversal":
+        from production.models import BatchInput
+        if BatchInput.objects.filter(movement=target).exists():
+            raise ValidationError("Výdej výrobní dávky nelze stornovat samostatně.")
         if Movement.objects.filter(reverses=target).exists():
             raise ValidationError("Pohyb již byl stornován.")
         if Movement.objects.filter(storage=storage,kind="count",sequence__gt=target.sequence).exists():
