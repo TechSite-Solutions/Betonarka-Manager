@@ -46,7 +46,8 @@ def get_order(actor,org,order_id,lock=False):
 
 def state(order):
     return {"version":order.version,"status":order.status,"scheduled_at":order.scheduled_at.isoformat(),
-        "plant_id":str(order.plant_id),"calculation_id":str(order.calculation_id)}
+        "plant_id":str(order.plant_id),"calculation_id":str(order.calculation_id),
+        "confirmed_at":order.confirmed_at.isoformat() if order.confirmed_at else None,"confirmed_by_id":order.confirmed_by_id}
 
 def summary(order):
     snap=order.calculation.snapshot
@@ -57,8 +58,9 @@ def summary(order):
 
 def detail(order):
     history=AuditEvent.objects.filter(organization=order.organization,object_type="order",
-        object_id=str(order.pk),action__in=["order.created","order.changed"]).select_related("actor")[:100]
-    return {**summary(order),"delivery":order.delivery,"calculation":order.calculation.snapshot,
+        object_id=str(order.pk),action__in=["order.created","order.changed","order.confirmed","order.confirmation_withdrawn"]).select_related("actor")[:100]
+    from transport.progress import progress
+    return {**summary(order),"delivery":order.delivery,"calculation":order.calculation.snapshot,"fulfillment":progress(order),
         "history":[{"action":a.action,"actor":a.actor.username,"before":a.before,"after":a.after,
             "reason":a.reason,"created_at":a.created_at.isoformat()} for a in history]}
 
@@ -109,6 +111,8 @@ def change_order(actor,org,order_id,data):
         raise ValidationError("Objednávka byla změněna. Načtěte ji znovu.")
     if order.status==Order.Status.CANCELLED:
         raise ValidationError("Zrušenou objednávku nelze upravit.")
+    if order.confirmed_at is not None:
+        raise ValidationError("Potvrzenou objednávku nelze měnit. Nejprve odvolejte potvrzení, pokud ještě nebyla vypravena jízda.")
     status=data.get("status",order.status)
     if status not in Order.Status.values:
         raise ValidationError("Neplatný stav.")
