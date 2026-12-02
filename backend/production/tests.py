@@ -608,3 +608,18 @@ class ProductionTests(TestCase):
         self.assertIsNone(latest(self.a,self.cement.pk).value)
         self.assertIsNone(latest(self.a,self.sand.pk).value)
         self.assertEqual(self.availability()["DEMO-CEMENT"]["known_stock"],"4000.000")
+
+    def test_batch_void_rejects_new_uninitialized_location_after_valued_issue(self):
+        from .models import BatchVoid
+        job,url,payload,cement,sand=self.prepare_batch()
+        self.initialize_material_value(self.cement,"8000","4000")
+        self.initialize_material_value(self.sand,"4000","10")
+        r=self.record_batch(url,payload)
+        self.assertEqual(r.status_code,201,r.content)
+        self.stock(self.cement,code="UNINITIALIZED")
+        before=Movement.objects.count()
+        path=url+"batches/"+r.json()["id"]+"/void/"
+        r=self.client.post(path,{"version":2,"reason":"Synthetic correction","confirm_not_produced":True},content_type="application/json")
+        self.assertEqual(r.status_code,400,r.content)
+        self.assertEqual(BatchVoid.objects.count(),0)
+        self.assertEqual(Movement.objects.count(),before)
