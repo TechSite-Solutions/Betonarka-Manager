@@ -1173,3 +1173,68 @@ class ProductionTests(TestCase):
         self.assertEqual(counts(),before)
         set_module(self.owner,self.org,"inventory",False,"Synthetic disable")
         self.assertEqual(self.client.get(path).status_code,403)
+
+
+    def test_allocation_preview_conserves_cents_and_excludes_other_orders(self):
+        from .models import DirectCostEvidence
+        from inventory.models import ValuationEvent
+        from core.models import AuditEvent
+        self.client.force_login(self.owner)
+        orders=[self.order(self.c25,"1") for _ in range(3)]
+        self.order(self.c25,"100","draft")
+        self.order(self.c25,"100","cancelled")
+        self.order(self.c25,"100",plant=self.b)
+        self.order(self.c25,"100",when="2027-01-11T00:00")
+        self.order(self.c25,"100",when="2027-01-03T23:59")
+        url=self.base+"allocation-preview/"
+        data={"from":"2027-01-04","days":7,"amount":"10.00","confirm_preview_only":True}
+        counts=lambda:(Movement.objects.count(),ValuationEvent.objects.count(),DirectCostEvidence.objects.count(),AuditEvent.objects.count())
+        before=counts()
+        response=self.client.post(url,data,content_type="application/json")
+        self.assertEqual(response.status_code,200,response.content)
+        row=response.json()
+        self.assertEqual(row["planned_m3"],"3.000")
+        self.assertEqual(row["order_count"],3)
+        self.assertEqual(row["allocated"],"10.00")
+        self.assertEqual(row["unallocated"],"0.00")
+        self.assertFalse(row["persisted"])
+        self.assertFalse(row["actual_cost"])
+        self.assertEqual([x["order_id"] for x in row["rows"]],sorted(str(o.pk) for o in orders))
+        self.assertEqual([x["amount"] for x in row["rows"]],["3.34","3.33","3.33"])
+        self.assertEqual(self.client.post(url,data,content_type="application/json").json(),row)
+        self.assertEqual(self.client.get(url).status_code,405)
+        empty=self.client.post(url,{**data,"from":"2027-02-01"},content_type="application/json").json()
+        self.assertEqual(empty["rows"],[])
+        self.assertEqual(empty["allocated"],"0.00")
+        self.assertEqual(empty["unallocated"],"10.00")
+        self.assertEqual(counts(),before)
+
+    def test_allocation_preview_validation_and_scope(self):
+        from .allocation_preview import split
+        from core.models import AuditEvent
+        self.client.force_login(self.owner)
+        url=self.base+"allocation-preview/"
+        data={"from":"2027-01-04","days":7,"amount":"10.00","confirm_preview_only":True}
+        for change in ({"amount":"0"},{"amount":"-1"},{"amount":"1.001"},{"amount":10},
+            {"days":0},{"days":32},{"days":True},{"from":"2027-02-30"},{"from":"20270104"},{"confirm_preview_only":False}):
+            self.assertEqual(self.client.post(url,{**data,**change},content_type="application/json").status_code,400,change)
+        shares,left=split(999999999999999999999999,{"a":1,"b":2,"c":3})
+        self.assertEqual(sum(shares.values())+left,999999999999999999999999)
+        self.assertEqual(split(1,{"c":1,"b":1,"a":1}),({"c":0,"b":0,"a":1},0))
+        c=Client(enforce_csrf_checks=True)
+        c.force_login(self.owner)
+        self.assertEqual(c.post(url,data,content_type="application/json").status_code,403)
+        reader=get_user_model().objects.create_user(username="synthetic-allocation-reader")
+        add_member(self.owner,self.org,reader,permissions=["production.view","orders.view","inventory.view","production.direct_cost.view"],all_plants=False,plant_ids=[str(self.a.pk)])
+        before=AuditEvent.objects.count()
+        self.client.force_login(self.worker)
+        self.assertEqual(self.client.post(url,data,content_type="application/json").status_code,403)
+        self.client.force_login(reader)
+        self.assertEqual(self.client.post(url,data,content_type="application/json").status_code,200)
+        self.assertEqual(self.client.post(self.other_base+"allocation-preview/",data,content_type="application/json").status_code,403)
+        self.client.force_login(self.foreign)
+        self.assertEqual(self.client.post(url,data,content_type="application/json").status_code,404)
+        self.assertEqual(AuditEvent.objects.count(),before)
+        self.client.force_login(self.owner)
+        set_module(self.owner,self.org,"inventory",False,"Synthetic disable")
+        self.assertEqual(self.client.post(url,data,content_type="application/json").status_code,403)

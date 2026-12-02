@@ -190,3 +190,17 @@ def cost_review(request,organization_id,plant_id,order_id):
         return JsonResponse(review(request.user,org,plant_id,order_id))
     except (PermissionDenied,ValidationError,Order.DoesNotExist) as exc:
         return failure(exc)
+
+
+@never_cache
+@csrf_protect
+@require_POST
+def allocation_preview(request,organization_id,plant_id):
+    from .allocation_preview import preview
+    org,error=scoped(request,organization_id)
+    if error is not None:
+        return error
+    try:
+        return JsonResponse(preview(request.user,org,plant_id,body(request)))
+    except (PermissionDenied,ValidationError) as exc:
+        return failure(exc)
