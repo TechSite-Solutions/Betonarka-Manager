@@ -23,3 +23,5 @@ Branch boundaries: main cc38d2541826c3cf2447080feca357a0e3b69f6b = static planne
 Open inputs: see REQUIREMENTS and DECISIONS. No production authorization. No confirmed live ZEMAN/FLOWii credentials, recipes, stock, prices, tax/legal configuration or employee evaluation policy. Preserve unknown as unknown.
 
 Update this file after every task: date, checked SHA, current task, scope, observed evidence, limitations, next task and branch invariants.
+
+4K.3 follow-up: an independent parser check exposed that recursion-error handling alone accepted a deeply nested input. Added explicit maximum decoded depth 32 (root=0), with API regression coverage at depth boundaries. Standalone check with transcribed parser and mocked ValidationError: 15/15 passed (11 rejection, 4 acceptance cases). This is not a Django/PostgreSQL test. V-4K remains blocked.

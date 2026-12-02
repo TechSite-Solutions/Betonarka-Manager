@@ -1,6 +1,6 @@
 # Development change history
 
-2026-12-02 — Phase 4K.3 validation hardening: reject malformed/nonrepresentable JSON before shared mutation handlers, synthetic regression cases; CI checks both Compose configurations and executes isolated backend/frontend jobs. Newer intermediate 4J CI evidence recorded. V-4K still blocked pending exact-head execution.
+2026-12-02 — Phase 4K.3 validation hardening (including explicit depth 32 and standalone parser 15/15): reject malformed/nonrepresentable JSON before shared mutation handlers, synthetic regression cases; CI checks both Compose configurations and executes isolated backend/frontend jobs. Newer intermediate 4J CI evidence recorded. V-4K still blocked pending exact-head execution.
 
 2026-12-02 — autonomous documentation baseline: independent requirements, decisions, status, roadmap, handover, test evidence, database/API source indices and updated legacy/deployment entry points. No application behavior change. Source baseline 751b3702a6232c261f451d36684e75fcb750d99e; exact-head CI still unconfirmed.
 

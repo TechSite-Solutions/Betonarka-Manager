@@ -29,14 +29,17 @@ def body(request):
             raise ValueError()
         # JSON escapes can decode into characters PostgreSQL text and UTF-8
         # cannot represent. Reject them before hashing or database writes.
-        pending = [data]
+        # Bound decoded nesting independently of the interpreter recursion limit.
+        pending = [(data, 0)]
         while pending:
-            value = pending.pop()
+            value, depth = pending.pop()
+            if depth > 32:
+                raise ValueError()
             if isinstance(value, dict):
-                pending.extend(value.keys())
-                pending.extend(value.values())
+                pending.extend((key, depth + 1) for key in value)
+                pending.extend((item, depth + 1) for item in value.values())
             elif isinstance(value, list):
-                pending.extend(value)
+                pending.extend((item, depth + 1) for item in value)
             elif isinstance(value, str):
                 if "\x00" in value:
                     raise ValueError()

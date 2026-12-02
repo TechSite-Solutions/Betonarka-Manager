@@ -32,3 +32,5 @@ First V-4K. Next I-01, I-02, I-03; prioritize O-01/O-02 alongside them only as e
 
 ## Definition of done per task
 Requirements traced; review current code; backend and Czech UI where applicable; permissions and negative tests; Decimal/version/idempotency/audit/data invariants; migration + rollback/backups; exact-SHA test evidence; docs update; known limitations and next task. Production acceptance is separate. Change status only with evidence, never based solely on code presence.
+
+**V-4K checkpoint (Phase 4K.3):** malformed JSON and explicit depth cap regression fixes, isolated Compose CI job, refreshed intermediate 4J evidence. Standalone parser check 15/15; not full validation. Do not start I-01 until exact-head gate passes.
