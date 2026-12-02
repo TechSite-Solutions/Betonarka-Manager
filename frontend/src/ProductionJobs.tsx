@@ -1,5 +1,6 @@
 import {useEffect,useState,type FormEvent} from "react";
 import {ProductionBatches} from "./ProductionBatches";
+import {ActualMaterialCosts} from "./ActualMaterialCosts";
 type Request=<T>(url:string,data?:object)=>Promise<T>;
 type Order={id:string;customer_name:string;scheduled_local:string};
 type Option={product_id:string;name:string;quantity_m3:string;recipe_id:string|null;recipe_version:number|null;job_id:string|null};
@@ -7,8 +8,9 @@ type Options={order_id:string;order_version:number;eligible:boolean;lines:Option
 type Job={id:string;order_id:string;product_name:string;sku:string;recipe_version:number;quantity_m3:string;produced_m3:string;remaining_m3:string;cancelled:boolean;version:number;reason:string;author:string;created_at:string;materials:{product_id:string;name:string;unit:string;quantity:string}[]};
 type Material={product_id:string;name:string;sku:string;unit:string;known_stock:string;reserved:string;available:string|null;deficit:string|null;stock_complete:boolean;locations:number;unknown_locations:number};
 const fmt=(n:string|null,u:string)=>n===null?"Neznámé":Number(n).toLocaleString("cs-CZ",{maximumFractionDigits:3})+" "+(u==="m3"?"m³":u);
-export function ProductionJobs({base,organization,plantId,canPlan,canRecord,request}:{base:string;organization:string;plantId:string;canPlan:boolean;canRecord:boolean;request:Request}){
+export function ProductionJobs({base,organization,plantId,canPlan,canRecord,canViewCosts,request}:{base:string;organization:string;plantId:string;canPlan:boolean;canRecord:boolean;canViewCosts:boolean;request:Request}){
   const [batchJob,setBatchJob]=useState("");
+  const [costOrder,setCostOrder]=useState("");
   const [orders,setOrders]=useState<{orders:Order[];has_next:boolean}|null>(null);
   const [orderPage,setOrderPage]=useState(1);
   const [selected,setSelected]=useState<Order|null>(null);
@@ -70,9 +72,10 @@ export function ProductionJobs({base,organization,plantId,canPlan,canRecord,requ
       {draft&&<form className="crm-form" onSubmit={reserve}><h4>{draft.line.name} · {fmt(draft.line.quantity_m3,"m3")} · receptura v{draft.line.recipe_version}</h4><label>Důvod rezervace<input required maxLength={500} disabled={busy} value={draft.reason} onChange={e=>setDraft({...draft,reason:e.target.value,request_id:crypto.randomUUID()})}/></label><p>Rezervuje se celý objem položky. Server znovu ověří verze a dostupnost všech materiálů.</p><button disabled={busy}>Potvrdit rezervaci</button><button type="button" disabled={busy} onClick={()=>setDraft(null)}>Zpět</button></form>}
     </>}
     <h4>Výrobní úkoly</h4><label className="crm-inline"><input type="checkbox" checked={active} disabled={busy} onChange={e=>{setActive(e.target.checked);setPage(1);setCancellation(null);}}/> Pouze aktivní</label>
-    {jobs?.jobs.map(j=><details key={j.id}><summary>{j.product_name} · {fmt(j.quantity_m3,"m3")} · v{j.recipe_version} · {j.cancelled?"Zrušeno":Number(j.remaining_m3)===0?"Vyrobeno":Number(j.produced_m3)>0?"Částečně vyrobeno":"Rezervováno"}</summary><p>Objednávka: {j.order_id}</p><p>Vyrobeno: {fmt(j.produced_m3,"m3")} / {fmt(j.quantity_m3,"m3")} · Zbývá: {fmt(j.remaining_m3,"m3")}</p><button type="button" disabled={busy} onClick={()=>setBatchJob(j.id)}>Výrobní dávky</button><p>{j.author} · {new Date(j.created_at).toLocaleString("cs-CZ",{timeZone:"Europe/Prague"})} · {j.reason}</p>{j.materials.map(m=><div key={m.product_id}>{m.name} · {fmt(m.quantity,m.unit)}</div>)}{canPlan&&!j.cancelled&&Number(j.produced_m3)===0&&<button disabled={busy} onClick={()=>{setDraft(null);setCancellation({job:j,reason:""});setError("");}}>Uvolnit rezervaci</button>}</details>)}
+    {jobs?.jobs.map(j=><details key={j.id}><summary>{j.product_name} · {fmt(j.quantity_m3,"m3")} · v{j.recipe_version} · {j.cancelled?"Zrušeno":Number(j.remaining_m3)===0?"Vyrobeno":Number(j.produced_m3)>0?"Částečně vyrobeno":"Rezervováno"}</summary><p>Objednávka: {j.order_id}</p><p>Vyrobeno: {fmt(j.produced_m3,"m3")} / {fmt(j.quantity_m3,"m3")} · Zbývá: {fmt(j.remaining_m3,"m3")}</p><button type="button" disabled={busy} onClick={()=>setBatchJob(j.id)}>Výrobní dávky</button>{canViewCosts&&<button type="button" disabled={busy} onClick={()=>setCostOrder(j.order_id)}>Materiálové náklady zakázky</button>}<p>{j.author} · {new Date(j.created_at).toLocaleString("cs-CZ",{timeZone:"Europe/Prague"})} · {j.reason}</p>{j.materials.map(m=><div key={m.product_id}>{m.name} · {fmt(m.quantity,m.unit)}</div>)}{canPlan&&!j.cancelled&&Number(j.produced_m3)===0&&<button disabled={busy} onClick={()=>{setDraft(null);setCancellation({job:j,reason:""});setError("");}}>Uvolnit rezervaci</button>}</details>)}
     {jobs&&!jobs.jobs.length&&<p>Žádné úkoly.</p>}
     {batchJob&&<><button type="button" onClick={()=>setBatchJob("")}>Skrýt výrobní dávky</button><ProductionBatches key={batchJob} base={base} jobId={batchJob} canRecord={canRecord} request={request} onChanged={()=>setRevision(n=>n+1)}/></>}
+    {canViewCosts&&costOrder&&<><button type="button" onClick={()=>setCostOrder("")}>Skrýt náklady</button><ActualMaterialCosts key={costOrder} base={base} orderId={costOrder} revision={revision} request={request}/></>}
     {cancellation&&canPlan&&<form className="crm-form" onSubmit={cancel}><h4>Zrušit úkol · {cancellation.job.product_name}</h4><label>Důvod<input required maxLength={500} disabled={busy} value={cancellation.reason} onChange={e=>setCancellation({...cancellation,reason:e.target.value})}/></label><p>Uvolní se rezervace, fyzická zásoba se nezmění. Historie zůstane zachována.</p><button disabled={busy}>Potvrdit zrušení</button><button type="button" disabled={busy} onClick={()=>setCancellation(null)}>Zpět</button></form>}
     <div className="crm-pages"><button disabled={busy||page<=1} onClick={()=>setPage(n=>n-1)}>Předchozí</button><span>{page}</span><button disabled={busy||!jobs?.has_next} onClick={()=>setPage(n=>n+1)}>Další</button></div>
   </section>;
