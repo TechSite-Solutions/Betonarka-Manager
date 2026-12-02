@@ -1,5 +1,6 @@
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import IntegrityError,transaction
+from django.db.models import F
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
@@ -57,7 +58,7 @@ def jobs(request,organization_id,plant_id):
         if request.GET.get("order"):
             rows=rows.filter(order_id=uuid_value(request.GET["order"]))
         if request.GET.get("active")=="1":
-            rows=rows.filter(cancelled=False)
+            rows=rows.filter(cancelled=False,produced_m3__lt=F("quantity_m3"))
         page=page_number(request)
         records=list(rows[(page-1)*25:page*25+1])
         return JsonResponse({"jobs":[svc.serialize(j) for j in records[:25]],"has_next":len(records)>25})
