@@ -8,7 +8,7 @@ ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").sp
 ROOT_URLCONF = "config.urls"
 INSTALLED_APPS = [
     "django.contrib.auth", "django.contrib.contenttypes",
-    "django.contrib.sessions", "rest_framework", "core.apps.CoreConfig", "crm.apps.CRMConfig",
+    "django.contrib.sessions", "rest_framework", "core.apps.CoreConfig", "crm.apps.CRMConfig", "catalog.apps.CatalogConfig",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
