@@ -628,6 +628,7 @@ class OrderTests(TestCase):
         self.assertEqual((Order.objects.count(),Calculation.objects.count(),AuditEvent.objects.count()),before)
 
     def test_legacy_mapping_review_validates_scope_and_rejects_writes(self):
+        from django.core.exceptions import ValidationError
         from catalog.models import Calculation,Product
         from crm.models import Customer
         self.client.force_login(self.owner)
@@ -637,7 +638,12 @@ class OrderTests(TestCase):
         data={"plant_id":str(self.a.pk),"customer_id":str(self.customer.pk),"product_id":str(self.product.pk),
             "quantity":"2.5","scheduled_local":"2027-01-05T08:30","confirm_review_only":True}
         user=get_user_model().objects.create_user(username="synthetic-legacy-mapper")
-        add_member(self.owner,self.org,user,permissions=["orders.view","orders.write","crm.view","crm.terms.view","catalog.view","pricing.view","pricing.calculate"],all_plants=False,plant_ids=[str(self.a.pk)])
+        grants=["orders.view","orders.write","crm.view","crm.terms.view","catalog.view","pricing.view","pricing.calculate"]
+        # CRM/catalog/pricing access is organization-wide. Plant-only grants
+        # cannot be combined with these capabilities.
+        with self.assertRaises(ValidationError):
+            add_member(self.owner,self.org,user,permissions=grants,all_plants=False,plant_ids=[str(self.a.pk)])
+        add_member(self.owner,self.org,user,permissions=grants,all_plants=True)
         before=(Order.objects.count(),Calculation.objects.count(),AuditEvent.objects.count())
         self.client.force_login(user)
         self.assertEqual(self.post(data,url).status_code,200)
@@ -646,15 +652,22 @@ class OrderTests(TestCase):
             response=self.post({**data,**delta},url)
             self.assertIn(response.status_code,(400,404),response.content)
         self.assertEqual(self.post({**data,"customer_id":str(foreign.pk)},url).status_code,404)
-        self.assertEqual(self.post({**data,"plant_id":str(self.b.pk)},url).status_code,403)
+        self.assertEqual(self.post({**data,"plant_id":str(self.b.pk)},url).status_code,200)
+        self.assertEqual(self.post({**data,"plant_id":str(self.c.pk)},url).status_code,403)
+        self.assertEqual(self.post({**data,"plant_id":str(uuid4())},url).status_code,403)
         self.assertEqual(self.client.get(url).status_code,405)
         c=Client(enforce_csrf_checks=True)
         c.force_login(user)
         self.assertEqual(self.post(data,url,c).status_code,403)
+        self.client.force_login(self.reader)
+        self.assertEqual(self.post(data,url).status_code,403)
         self.client.force_login(self.staff)
         self.assertEqual(self.post(data,url).status_code,403)
+        self.assertEqual(self.post({**data,"plant_id":str(self.b.pk)},url).status_code,403)
         self.client.force_login(self.other_owner)
         self.assertEqual(self.post(data,url).status_code,404)
+        self.client.logout()
+        self.assertEqual(self.post(data,url).status_code,401)
         self.assertEqual((Order.objects.count(),Calculation.objects.count(),AuditEvent.objects.count()),before)
         self.client.force_login(self.owner)
         Product.objects.filter(pk=self.product.pk).update(active=False)
@@ -662,3 +675,7 @@ class OrderTests(TestCase):
         Product.objects.filter(pk=self.product.pk).update(active=True)
         Customer.objects.filter(pk=self.customer.pk).update(active=False)
         self.assertEqual(self.post(data,url).status_code,400)
+        Customer.objects.filter(pk=self.customer.pk).update(active=True)
+        set_module(self.owner,self.org,"pricing",False,"Synthetic disable")
+        self.client.force_login(user)
+        self.assertEqual(self.post(data,url).status_code,403)
