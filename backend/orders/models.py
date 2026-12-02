@@ -51,3 +51,22 @@ class PlannerItem(models.Model):
             models.UniqueConstraint(fields=["plant","request_id"],name="orders_planner_item_request"),
         ]
         indexes=[models.Index(fields=["plant","day"],name="orders_planner_plant_day_idx")]
+
+
+class PlannerPreference(models.Model):
+    """Own UI defaults only, never order content or authorization."""
+    id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    organization=models.ForeignKey("core.Organization",on_delete=models.CASCADE)
+    user=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.CASCADE)
+    plant=models.ForeignKey("core.Plant",on_delete=models.SET_NULL,null=True)
+    mode=models.CharField(max_length=8,default="week")
+    status=models.CharField(max_length=12,default="active")
+    version=models.PositiveIntegerField(default=1)
+    updated_at=models.DateTimeField(auto_now=True)
+    class Meta:
+        constraints=[
+            models.UniqueConstraint(fields=["organization","user"],name="orders_planner_preference_user"),
+            models.CheckConstraint(condition=models.Q(mode__in=["day","week","month"]),name="orders_planner_preference_mode"),
+            models.CheckConstraint(condition=models.Q(status__in=["active","all","draft","planned","cancelled"]),name="orders_planner_preference_status"),
+            models.CheckConstraint(condition=models.Q(version__gte=1),name="orders_planner_preference_version"),
+        ]

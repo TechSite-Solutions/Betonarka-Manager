@@ -84,7 +84,7 @@ export function Orders({organization,plants,permissions,canCreate,dispatchEnable
   }
   function begin(){setDeliveryEdit(false);setCreating(true);setSelected("");setEdit(null);setCalc(null);setCustomer(null);setPlant(plants[0]?.id??"");setWhen("");setSite("");setContact("");setAddress("");setError("");}
   return <section className="crm">
-    {dispatchEnabled&&<WeekBoard organization={organization} plants={plants} permissions={permissions} canCreate={canCreate} request={request} revision={revision} onOpen={openFromBoard} onCreate={createFromBoard} onChanged={()=>{setDeliveryEdit(false);setEdit(null);setRevision(n=>n+1);}}/>}
+    {dispatchEnabled&&<WeekBoard key={organization} organization={organization} plants={plants} permissions={permissions} canCreate={canCreate} request={request} revision={revision} onOpen={openFromBoard} onCreate={createFromBoard} onChanged={()=>{setDeliveryEdit(false);setEdit(null);setRevision(n=>n+1);}}/>}
     <header className="crm-header"><div><h2>Objednávky</h2><p>Interní evidence a plánování dodávek</p></div>{write&&canCreate&&<button disabled={busy||!plants.length} onClick={begin}>+ Nová objednávka</button>}</header>
     <p>Interní plán nepotvrzuje termín zákazníkovi ani nerezervuje výrobní či dopravní kapacitu.</p>
     {error&&<p role="alert" className="crm-error">{error}</p>}

@@ -480,3 +480,62 @@ class OrderTests(TestCase):
         set_module(self.owner,self.org,"dispatch",False,"Disable dispatch")
         self.client.force_login(self.reader)
         self.assertEqual(self.client.get(url,params).status_code,403)
+
+
+    def test_planner_preferences_private_versioned_and_no_order_mutation(self):
+        from .models import PlannerPreference
+        set_module(self.owner,self.org,"dispatch",True,"Enable dispatch")
+        self.create()
+        url=f"/api/v1/organizations/{self.org.pk}/dispatch/preferences/"
+        self.client.force_login(self.reader)
+        default={"mode":"week","status":"active","plant_id":None,"version":0}
+        self.assertEqual(self.client.get(url).json(),default)
+        self.assertEqual(PlannerPreference.objects.count(),0)
+        before=(Order.objects.count(),AuditEvent.objects.count())
+        data={"mode":"month","status":"planned","plant_id":str(self.a.pk),"version":0}
+        response=self.post(data,url)
+        self.assertEqual(response.status_code,200,response.content)
+        saved={**data,"version":1}
+        self.assertEqual(response.json(),saved)
+        self.assertEqual(self.client.get(url).json(),saved)
+        self.assertEqual(self.post(data,url).status_code,400)
+        self.assertEqual(self.post(saved,url).json(),saved)
+        self.assertEqual(self.post({**saved,"status":"all"},url).json(),{**saved,"status":"all","version":2})
+        self.client.force_login(self.staff)
+        self.assertEqual(self.client.get(url).json(),default)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.get(url).json(),default)
+        self.assertEqual((Order.objects.count(),AuditEvent.objects.count()),before)
+        self.assertEqual(PlannerPreference.objects.count(),1)
+
+    def test_planner_preferences_reject_scope_and_stale_plant(self):
+        from core.services import set_plant_scope
+        from core.models import Membership
+        from .models import PlannerPreference
+        set_module(self.owner,self.org,"dispatch",True,"Enable dispatch")
+        url=f"/api/v1/organizations/{self.org.pk}/dispatch/preferences/"
+        self.client.force_login(self.reader)
+        data={"mode":"day","status":"active","plant_id":str(self.a.pk),"version":0}
+        for change in ({"mode":"invalid"},{"status":"invalid"},{"version":True},{"quantity":"12"},{"user_id":str(self.owner.pk)}):
+            self.assertEqual(self.post({**data,**change},url).status_code,400,change)
+        self.assertEqual(self.post({**data,"plant_id":str(self.b.pk)},url).status_code,403)
+        self.assertEqual(self.post({**data,"plant_id":str(self.c.pk)},url).status_code,403)
+        c=Client(enforce_csrf_checks=True)
+        c.force_login(self.reader)
+        self.assertEqual(self.post(data,url,c).status_code,403)
+        self.assertEqual(PlannerPreference.objects.count(),0)
+        self.assertEqual(self.post(data,url).status_code,200)
+        member=Membership.objects.get(organization=self.org,user=self.reader)
+        set_plant_scope(self.owner,self.org,member.pk,False,[str(self.b.pk)],"Synthetic scope change")
+        result=self.client.get(url).json()
+        self.assertIsNone(result["plant_id"])
+        self.assertEqual(result["mode"],"day")
+        self.assertEqual(self.post({**data,"version":1},url).status_code,403)
+        self.assertEqual(self.post({**result,"plant_id":str(self.b.pk)},url).status_code,200)
+        self.client.force_login(self.other_owner)
+        self.assertEqual(self.client.get(url).status_code,404)
+        self.client.logout()
+        self.assertEqual(self.client.get(url).status_code,401)
+        self.client.force_login(self.reader)
+        set_module(self.owner,self.org,"dispatch",False,"Disable dispatch")
+        self.assertEqual(self.client.get(url).status_code,403)

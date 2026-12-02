@@ -57,3 +57,5 @@ Next: verify corrected I-03B-read full backend 133 tests, migration checks, fron
 2026-12-02 — O-01B full CI 143/143 in both environments; O-01C.1 adds day/week/month calendar navigation, daily detail and compact monthly summary, legacy compatibility and two regression methods. Exact new-code CI pending.
 
 2026-12-02 — O-01C.1 full CI 145/145 in both environments; O-01C.2 adds authenticated isolated HTML print view for day/week/month, redacted projection, escaped text, A4 styles and two regression methods. Exact new-code CI pending.
+
+2026-12-02 — O-01C.2 CI 147/147 in both environments; O-01D.1 adds private server-side calendar preferences, current access revalidation, version check, migration and two regression methods. Exact new-code CI pending.

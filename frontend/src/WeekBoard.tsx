@@ -6,6 +6,7 @@ type Plant={id:string;name:string;timezone?:string};
 type Entry={id:string;version:number;status:string;scheduled_local:string;customer_name:string;customer_code:string;items:{name:string;quantity:string;unit:string;category?:string|null}[];concrete_m3:string;unclassified:boolean;confirmed_at:string|null;fulfillment:{status:string;delivered_m3:string;ordered_m3:string|null;underallocated:boolean}};
 type Day={date:string;orders?:Entry[];planned_m3:string;draft_m3:string;unclassified:number;order_counts:Record<string,number>};
 type Mode="day"|"week"|"month";
+type Preference={mode:Mode;status:string;plant_id:string|null;version:number};
 type Period={plant_id:string;plant_name:string;timezone:string;view:Mode;start:string;until_exclusive:string;days:Day[];count:number};
 const dayNames=["Pondělí","Úterý","Středa","Čtvrtek","Pátek","Sobota","Neděle"];
 const fulfillmentLabels:Record<string,string>={confirmed:"Potvrzeno",dispatched:"Na cestě",partial:"Částečně dodáno",delivered:"Beton dodán",complete:"Jízdy ukončeny",unknown:"Neúplný objem"};
@@ -31,22 +32,40 @@ export function WeekBoard({organization,plants,permissions,canCreate,request,rev
   const start=mode==="week"?week:mode==="month"?monthStart(anchor):anchor;
   const [data,setData]=useState<Period|null>(null);
   const [status,setStatus]=useState("active");
+  const [pref,setPref]=useState<Preference|null>(null);
+  const [prefBusy,setPrefBusy]=useState(true);
+  const [prefError,setPrefError]=useState("");
+  const [prefNotice,setPrefNotice]=useState("");
+  const [prefReload,setPrefReload]=useState(0);
   const [error,setError]=useState("");
-  const [busy,setBusy]=useState(false);
+  const [moving,setBusy]=useState(false);
+  const busy=moving||prefBusy;
   const [reload,setReload]=useState(0);
   const [move,setMove]=useState<{entry:Entry;when:string;reason:string}|null>(null);
   const base="/api/v1/organizations/"+organization+"/";
   const write=permissions.includes("orders.write");
   const plan=permissions.includes("orders.plan");
   useEffect(()=>{
+    let stop=false;setPrefBusy(true);setPrefError("");setPrefNotice("");setPref(null);
+    request<Preference>(base+"dispatch/preferences/").then(r=>{if(!stop){setPref(r);setMode(r.mode);setStatus(r.status);if(r.plant_id)setPlantId(r.plant_id);setAnchor(today(plants.find(p=>p.id===r.plant_id)?.timezone??plants[0]?.timezone??"Europe/Prague"));}})
+      .catch(e=>{if(!stop)setPrefError(e instanceof Error?e.message:"Nastavení nelze načíst.");}).finally(()=>{if(!stop)setPrefBusy(false);});
+    return()=>{stop=true;};
+  },[base,prefReload]);
+  async function savePreference(){
+    if(!pref||prefBusy||busy)return;
+    setPrefBusy(true);setPrefError("");setPrefNotice("");
+    try{const r=await request<Preference>(base+"dispatch/preferences/",{version:pref.version,mode,status,plant_id:plantId||null});setPref(r);setPrefNotice("Výchozí zobrazení bylo uloženo.");}
+    catch(e){setPrefError(e instanceof Error?e.message:"Nastavení nelze uložit.");}finally{setPrefBusy(false);}
+  }
+  useEffect(()=>{
     if(!plants.some(p=>p.id===plantId)){setPlantId(plants[0]?.id??"");setMove(null);}
   },[plants,plantId]);
   useEffect(()=>{
     let cancelled=false;setData(null);setError("");setMove(null);
-    if(plantId)request<Period>(base+"dispatch/calendar/?"+new URLSearchParams({plant:plantId,date:start,view:mode})).then(v=>{if(!cancelled)setData(v);})
+    if(plantId&&!prefBusy)request<Period>(base+"dispatch/calendar/?"+new URLSearchParams({plant:plantId,date:start,view:mode})).then(v=>{if(!cancelled)setData(v);})
       .catch(e=>{if(!cancelled)setError(e instanceof Error?e.message:"Plán nelze načíst.");});
     return()=>{cancelled=true;};
-  },[base,plantId,start,mode,revision,reload]);
+  },[base,plantId,start,mode,revision,reload,prefBusy]);
   const navigate=(n:number)=>{const next=mode==="month"?moveMonth(start,n):shift(start,n*(mode==="week"?7:1));if(inRange(next)){setMove(null);setAnchor(next);}};
   function selectMode(next:Mode){setMove(null);setMode(next);}
   function openDay(day:string){setMove(null);setAnchor(day);setMode("day");}
@@ -73,6 +92,8 @@ export function WeekBoard({organization,plants,permissions,canCreate,request,rev
       <label>Datum<input type="date" disabled={busy} value={anchor} min="1900-01-01" max="2199-12-31" onChange={e=>{if(inRange(e.target.value)){setMove(null);setAnchor(e.target.value);}}}/></label>
       <label>Stav<select disabled={busy} value={status} onChange={e=>setStatus(e.target.value)}><option value="active">Nezrušené</option><option value="all">Všechny</option>{Object.entries(statuses).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select></label>
     </div>
+    <div className="dispatch-toolbar"><small>Uložení výchozího zobrazení pouze pro váš účet. Při dalším otevření se použije dnešní datum.</small><button type="button" disabled={busy||!pref||!!move} onClick={()=>void savePreference()}>Uložit výchozí zobrazení</button><button type="button" disabled={busy||!!move} onClick={()=>setPrefReload(n=>n+1)}>Načíst uložené nastavení</button></div>
+    {prefNotice&&<p role="status">{prefNotice}</p>}{prefError&&<p role="alert" className="crm-error">{prefError}</p>}
     {error&&<p role="alert" className="crm-error">{error}</p>}
     {move&&<form className="dispatch-edit" onSubmit={saveMove}><h3>Přesun objednávky · {move.entry.customer_name}</h3><label>Nový termín ({zone})<input type="datetime-local" required disabled={busy} value={move.when} onChange={e=>setMove({...move,when:e.target.value})}/></label><label>Důvod změny<input required maxLength={500} disabled={busy} value={move.reason} onChange={e=>setMove({...move,reason:e.target.value})}/></label><button disabled={busy}>Uložit přesun</button> <button type="button" disabled={busy} onClick={()=>setMove(null)}>Zrušit</button></form>}
     {!plantId?<p>Nemáte dostupnou betonárnu.</p>:data&&data.plant_id===plantId&&data.view===mode&&data.start===start?<><div className="dispatch-toolbar"><strong>{displayDate(start)}{mode!=="day"?" – "+displayDate(shift(data.until_exclusive,-1)):""} {start.slice(0,4)}</strong><span>{data.timezone} · {data.count} objednávek</span>{!busy&&!move&&<a target="_blank" rel="noopener noreferrer" href={base+"dispatch/print/?"+new URLSearchParams({plant:plantId,date:start,view:mode,status})}>Náhled tisku / PDF</a>}</div>
