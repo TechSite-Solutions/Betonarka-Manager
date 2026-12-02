@@ -39,7 +39,7 @@ jobs:
       - run: python manage.py check
       - run: python manage.py migrate --noinput
       - run: python manage.py makemigrations --check --dry-run
-      - run: python manage.py test config core crm -v 2
+      - run: python manage.py test config core crm catalog -v 2
   frontend:
     runs-on: ubuntu-latest
     defaults:
