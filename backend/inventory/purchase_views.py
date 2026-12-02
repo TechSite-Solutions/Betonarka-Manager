@@ -4,15 +4,15 @@ from django.db.models import Q
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
-from django.views.decorators.http import require_http_methods,require_POST
+from django.views.decorators.http import require_http_methods,require_POST,require_GET
 from core.admin_views import scoped,body,fail
 from core.services import require_plant_access
 from catalog.views import page_number
-from .models import Supplier,Storage
+from .models import Supplier,Storage,PurchaseReceipt
 from . import purchases as svc
 
 def failure(exc):
-    if isinstance(exc,(Supplier.DoesNotExist,Storage.DoesNotExist)):
+    if isinstance(exc,(Supplier.DoesNotExist,Storage.DoesNotExist,PurchaseReceipt.DoesNotExist)):
         return JsonResponse({"error":"Dodavatel nebo místo nenalezeno."},status=404)
     return fail(exc)
 
@@ -73,4 +73,16 @@ def receipts(request,organization_id,plant_id):
         records=list(rows[(page-1)*50:page*50+1])
         return JsonResponse({"receipts":[svc.receipt_json(r) for r in records[:50]],"has_next":len(records)>50})
     except (PermissionDenied,ValidationError,IntegrityError,Supplier.DoesNotExist,Storage.DoesNotExist) as exc:
+        return failure(exc)
+
+
+@never_cache
+@require_GET
+def receipt_review(request,organization_id,plant_id,receipt_id):
+    org,error=scoped(request,organization_id)
+    if error is not None:
+        return error
+    try:
+        return JsonResponse(svc.receipt_review(request.user,org,plant_id,receipt_id,page_number(request)))
+    except (PermissionDenied,ValidationError,PurchaseReceipt.DoesNotExist,Storage.DoesNotExist) as exc:
         return failure(exc)

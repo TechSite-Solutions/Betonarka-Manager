@@ -29,6 +29,9 @@ export function Purchases({base,permissions,request,onChanged}:{base:string;perm
   const [rq,setRq]=useState("");
   const [rp,setRp]=useState(1);
   const [revision,setRevision]=useState(0);
+  const canReview=permissions.includes("inventory.purchase.view")&&permissions.includes("inventory.valuation.view");
+  const [reviewId,setReviewId]=useState("");
+  useEffect(()=>{if(!canReview)setReviewId("");},[canReview]);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -78,8 +81,41 @@ export function Purchases({base,permissions,request,onChanged}:{base:string;perm
         <p>Uložením vznikne skladový příjem. Stejné množství nezadávejte znovu ručně. Cena není účetní ocenění zásoby.</p><button disabled={busy||!place}>Zapsat nákupní příjem</button></form>}
     </>}
     <h4>Historie nákupních příjmů</h4><label>Vyhledat doklad / materiál / dodavatele<input disabled={busy} value={rq} onChange={e=>{setRq(e.target.value);setRp(1);}}/></label>
-    <div className="inventory-table"><table><thead><tr><th>Doklad / datum</th><th>Dodavatel</th><th>Materiál</th><th>Množství</th><th>Kč / MJ bez DPH</th><th>Celkem Kč bez DPH</th></tr></thead><tbody>{receipts?.receipts.map(r=><tr key={r.id}><td>{r.document} · {r.line_reference}<small>{new Date(r.created_at).toLocaleString("cs-CZ",{timeZone:"Europe/Prague"})}</small></td><td>{r.supplier.name}</td><td>{r.product_name}<small>{r.storage_code}</small></td><td>{fmt(r.quantity)} {r.unit}</td><td>{fmt(r.unit_price,4)}</td><td>{fmt(r.net_total,2)}</td></tr>)}</tbody></table></div>
+    <div className="inventory-table"><table><thead><tr><th>Doklad / datum</th><th>Dodavatel</th><th>Materiál</th><th>Množství</th><th>Kč / MJ bez DPH</th><th>Celkem Kč bez DPH</th>{canReview&&<th>Kontrola</th>}</tr></thead><tbody>{receipts?.receipts.map(r=><tr key={r.id}><td>{r.document} · {r.line_reference}<small>{new Date(r.created_at).toLocaleString("cs-CZ",{timeZone:"Europe/Prague"})}</small></td><td>{r.supplier.name}</td><td>{r.product_name}<small>{r.storage_code}</small></td><td>{fmt(r.quantity)} {r.unit}</td><td>{fmt(r.unit_price,4)}</td><td>{fmt(r.net_total,2)}</td>{canReview&&<td><button type="button" disabled={busy} onClick={()=>setReviewId(r.id)}>Prověřit příjem</button></td>}</tr>)}</tbody></table></div>
     <div className="crm-pages"><button disabled={busy||rp<=1} onClick={()=>setRp(n=>n-1)}>Předchozí</button><span>{rp}</span><button disabled={busy||!receipts?.has_next} onClick={()=>setRp(n=>n+1)}>Další</button></div>
+    {canReview&&reviewId&&<ReceiptReview key={reviewId} url={base+"receipts/"+reviewId+"/review/"} request={request} revision={revision} onClose={()=>setReviewId("")}/>}
     <small>Ceny z jednotlivých příjmů nejsou průměrná skladová cena. Oprava nákupního příjmu bude řešena samostatně.</small>
+  </section>;
+}
+
+
+type ReviewMovement={id:string;sequence:number;kind:string;delta:string;balance:string;reason:string;author:string};
+type PoolEvent={id:string;sequence:number;method:string;quantity:string|null;value:string|null;issue_cost:string|null;storage_code:string|null;movement_kind:string|null};
+type ReceiptReviewData={receipt:Receipt;original_movement:ReviewMovement;current_location_balance:string|null;current_location_sequence:number;current_pool:{quantity:string|null;value:string|null;average:string|null};valuation_anchor:PoolEvent|null;later_location_movements:ReviewMovement[];later_pool_events:PoolEvent[];page:number;has_next:boolean;pool_history_known:boolean};
+const exact=(v:string|null)=>v===null?"Neznámé":v.replace(".",",");
+const movementLabels:Record<string,string>={receipt:"Příjem",issue:"Výdej",count:"Inventura",reversal:"Storno"};
+const valuationLabels:Record<string,string>={priced_receipt:"Oceněný příjem",weighted_issue:"Výdej váženým průměrem",count_decrease:"Snížení inventurou",count_unchanged:"Inventura bez změny",batch_void_restore:"Storno výroby",verified_checkpoint:"Doložené ocenění",unknown:"Neznámé ocenění",empty:"Prázdná zásoba"};
+function ReceiptReview({url,request,revision,onClose}:{url:string;request:Request;revision:number;onClose:()=>void}){
+  const [page,setPage]=useState(1);
+  const [refresh,setRefresh]=useState(0);
+  const [data,setData]=useState<ReceiptReviewData|null>(null);
+  const [error,setError]=useState("");
+  useEffect(()=>{
+    let stop=false;setData(null);setError("");
+    request<ReceiptReviewData>(url+"?page="+page).then(v=>{if(!stop)setData(v);}).catch(e=>{if(!stop)setError(e instanceof Error?e.message:"Příjem nelze prověřit.");});
+    return()=>{stop=true;};
+  },[url,page,revision,refresh]);
+  const current=data?.page===page?data:null;
+  return <section className="crm-notes"><h4>Kontrola nákupního příjmu</h4>
+    <button type="button" onClick={()=>{setData(null);setRefresh(n=>n+1);}}>Obnovit kontrolu</button> <button type="button" onClick={onClose}>Zavřít</button>
+    <p>Pouze kontrola evidence. Shoda množství neprokazuje, že původní materiál zůstal ve skladu. Nejde o povolení vratky ani účetní opravu.</p>
+    {error&&<p role="alert" className="crm-error">{error}</p>}{!current&&!error&&<p>Načítání…</p>}
+    {current&&<><p>{current.receipt.document} · {current.receipt.line_reference} · {current.receipt.product_name} · {current.receipt.storage_code}</p>
+    <p>Původní příjem: {exact(current.receipt.quantity)} {current.receipt.unit} · {exact(current.receipt.net_total)} Kč bez DPH · pohyb #{current.original_movement.sequence}</p>
+    <p>Aktuální evidovaná zásoba místa: {exact(current.current_location_balance)} {current.receipt.unit} · celá betonárna: {exact(current.current_pool.quantity)} {current.receipt.unit} · evidovaná hodnota: {exact(current.current_pool.value)} Kč.</p>
+    <h5>Pozdější pohyby stejného místa</h5>{!current.later_location_movements.length&&<p>Na této stránce nejsou pohyby.</p>}
+    {current.later_location_movements.map(m=><p key={m.id}>#{m.sequence} · {movementLabels[m.kind]??"Jiný pohyb"} · {exact(m.delta)} · zásoba {exact(m.balance)} · {m.author} · {m.reason}</p>)}
+    <h5>Pozdější ocenění materiálu v celé betonárně</h5>{!current.pool_history_known?<p role="alert">Chybí původní událost ocenění. Pozdější historii nelze bezpečně přiřadit.</p>:<>{!current.later_pool_events.length&&<p>Na této stránce nejsou události.</p>}{current.later_pool_events.map(v=><p key={v.id}>#{v.sequence} · {v.storage_code??"Celá betonárna"} · {valuationLabels[v.method]??"Jiné ocenění"} · množství {exact(v.quantity)} · hodnota {exact(v.value)} Kč · náklad výdeje {exact(v.issue_cost)} Kč</p>)}</>}
+    <div className="crm-pages"><button type="button" disabled={page<=1} onClick={()=>setPage(n=>n-1)}>Předchozí</button><span>{page}</span><button type="button" disabled={!current.has_next} onClick={()=>setPage(n=>n+1)}>Další</button></div></>}
   </section>;
 }

@@ -369,3 +369,64 @@ class InventoryTests(TestCase):
         raw = json.dumps({**payload, "document": "DODÁVKA-\U0001f600"}, ensure_ascii=True)
         response = self.client.post(url, raw, content_type="application/json")
         self.assertEqual(response.status_code, 201, response.content)
+
+
+    def test_purchase_review_tracks_location_and_pool_without_mutation(self):
+        from .models import PurchaseReceipt,ValuationEvent
+        from core.models import AuditEvent
+        s,supplier,path,payload=self.purchase_fixture()
+        receipt=self.post(self.base+"receipts/",payload)
+        self.assertEqual(receipt.status_code,201,receipt.content)
+        r=receipt.json()
+        self.assertEqual(self.move(path,"issue",2,"2").status_code,201)
+        second=self.storage(code="SILO2")
+        second_path=self.base+"storages/"+second["id"]+"/movements/"
+        self.assertEqual(self.move(second_path,"count",0,"0").status_code,201)
+        response=self.post(self.base+"receipts/",{**payload,"storage_id":second["id"],"sequence":1,
+            "document":"DL-DEMO-2","quantity":"1","request_id":str(uuid4())})
+        self.assertEqual(response.status_code,201,response.content)
+        url=self.base+"receipts/"+r["id"]+"/review/"
+        counts=lambda:(Movement.objects.count(),PurchaseReceipt.objects.count(),ValuationEvent.objects.count(),AuditEvent.objects.count())
+        before=counts()
+        response=self.client.get(url)
+        self.assertEqual(response.status_code,200,response.content)
+        review=response.json()
+        self.assertEqual(review["receipt"]["net_total"],"1236.04")
+        self.assertEqual(review["original_movement"]["id"],r["movement_id"])
+        self.assertEqual(review["current_location_balance"],"20.345")
+        self.assertEqual(review["current_pool"]["quantity"],"21.345")
+        self.assertIsNone(review["current_pool"]["value"])
+        self.assertTrue(review["pool_history_known"])
+        self.assertEqual([m["kind"] for m in review["later_location_movements"]],["issue"])
+        self.assertEqual([e["storage_code"] for e in review["later_pool_events"]],["SILO1","SILO2","SILO2"])
+        self.assertEqual(review["basis"],"read_only_review_not_return_eligibility")
+        self.assertEqual(self.client.get(url,{"page":2}).json()["later_pool_events"],[])
+        self.assertEqual(counts(),before)
+
+    def test_purchase_review_requires_both_permissions_and_plant_scope(self):
+        from .models import PurchaseReceipt,ValuationEvent
+        from core.models import AuditEvent
+        s,supplier,path,payload=self.purchase_fixture()
+        receipt=self.post(self.base+"receipts/",payload)
+        self.assertEqual(receipt.status_code,201,receipt.content)
+        url=self.base+"receipts/"+receipt.json()["id"]+"/review/"
+        purchase_reader=get_user_model().objects.create_user(username="purchase-only-reader")
+        add_member(self.owner,self.org,purchase_reader,permissions=["inventory.view","inventory.purchase.view"],all_plants=False,plant_ids=[str(self.a.pk)])
+        review_reader=get_user_model().objects.create_user(username="purchase-review-reader")
+        add_member(self.owner,self.org,review_reader,permissions=["inventory.view","inventory.purchase.view","inventory.valuation.view"],all_plants=False,plant_ids=[str(self.a.pk)])
+        self.client.force_login(purchase_reader)
+        self.assertEqual(self.client.get(url).status_code,403)
+        self.client.force_login(review_reader)
+        before=(Movement.objects.count(),PurchaseReceipt.objects.count(),ValuationEvent.objects.count(),AuditEvent.objects.count())
+        self.assertEqual(self.client.get(url).status_code,200)
+        self.assertEqual(self.client.get(url,{"page":0}).status_code,400)
+        self.assertEqual(self.client.get(url.replace(self.base,self.other_base)).status_code,403)
+        self.assertEqual(self.client.get(self.base+"receipts/"+str(uuid4())+"/review/").status_code,404)
+        self.assertEqual(self.post(url,{}).status_code,405)
+        self.assertEqual((Movement.objects.count(),PurchaseReceipt.objects.count(),ValuationEvent.objects.count(),AuditEvent.objects.count()),before)
+        self.client.force_login(self.foreign)
+        self.assertEqual(self.client.get(url).status_code,404)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.get(url.replace(self.base,self.other_base)).status_code,404)
+        set_module(self.owner,self.org,"inventory",False,"Synthetic disable")
+        self.assertEqual(self.client.get(url).status_code,403)

@@ -119,3 +119,42 @@ def receive(actor,org,plant_id,data):
         fingerprint=fingerprint,request_id=request_id,author=actor)
     _audit(org,actor,"inventory.purchase_received",r,after={"movement_id":str(m.pk),"plant_id":str(plant.pk)})
     return receipt_rows(plant).get(pk=r.pk)
+
+
+@transaction.atomic
+def receipt_review(actor,org,plant_id,receipt_id,page):
+    """Read-only review of the receipt location and the plant-wide valuation pool."""
+    from .models import ValuationEvent
+    from .services import movement_json,fmt
+    from .valuation import latest,pool,serialize
+    org=Organization.objects.select_for_update().get(pk=org.pk)
+    authorize(actor,org,"inventory.purchase.view")
+    authorize(actor,org,"inventory.valuation.view")
+    plant=require_plant_access(actor,org,plant_id)
+    receipt=receipt_rows(plant).filter(pk=receipt_id).first()
+    if receipt is None:
+        raise PurchaseReceipt.DoesNotExist()
+    original=receipt.movement
+    storage=get_storage(plant,original.storage_id)
+    subsequent=Movement.objects.filter(storage=storage,sequence__gt=original.sequence)
+    anchor=ValuationEvent.objects.filter(plant=plant,product_id=storage.product_id,movement=original).first()
+    current=serialize(latest(plant,storage.product_id),pool(plant,storage.product_id))
+    # No timestamp-based inference when the historical valuation anchor is absent.
+    def event_json(event):
+        movement=event.movement
+        return {"id":str(event.pk),"sequence":event.sequence,"method":event.method,
+            "quantity":fmt(event.quantity),"value":None if event.value is None else format(event.value,".2f"),
+            "issue_cost":None if event.issue_cost is None else format(event.issue_cost,".2f"),
+            "movement_id":str(event.movement_id) if event.movement_id else None,
+            "storage_code":movement.storage.code if movement else None,
+            "movement_kind":movement.kind if movement else None,"created_at":event.created_at.isoformat()}
+    events=[] if anchor is None else list(ValuationEvent.objects.filter(plant=plant,
+        product_id=storage.product_id,sequence__gt=anchor.sequence).select_related("movement__storage").order_by("sequence")[(page-1)*50:page*50+1])
+    movements=list(subsequent.select_related("author").order_by("sequence")[(page-1)*50:page*50+1])
+    return {"receipt":receipt_json(receipt),"original_movement":movement_json(original),
+        "current_location_balance":fmt(storage.latest_balance),"current_location_sequence":storage.latest_sequence,
+        "current_pool":current,"valuation_anchor":event_json(anchor) if anchor else None,
+        "later_location_movements":[movement_json(m) for m in movements[:50]],
+        "later_pool_events":[event_json(e) for e in events[:50]],
+        "page":page,"has_next":len(movements)>50 or len(events)>50,
+        "pool_history_known":anchor is not None,"basis":"read_only_review_not_return_eligibility"}
