@@ -5,6 +5,7 @@ from django.db import transaction
 from core.models import Organization
 from core.services import _audit
 from inventory.models import Movement,ValuationEvent
+from inventory.valuation import pool
 from inventory.services import authorize as stock_access,post_movement,get_storage,fmt
 from .services import authorize
 from .jobs import access
@@ -53,7 +54,7 @@ def void_batch(actor,org,plant_id,job_id,batch_id,data):
         groups.setdefault(storage.product_id,[]).append(event)
     for pid,events in groups.items():
         tail=ValuationEvent.objects.filter(plant=plant,product_id=pid,sequence__gte=min(e.sequence for e in events))
-        if set(tail.values_list("pk",flat=True))!={e.pk for e in events}:
+        if set(tail.values_list("pk",flat=True))!={e.pk for e in events} or pool(plant,pid)!=max(events,key=lambda e:e.sequence).quantity:
             raise ValidationError("Materiál má novější ocenění nebo pohyb. Nelze bezpečně stornovat.")
     correction=BatchVoid.objects.create(batch=batch,expected_version=version,reason=reason,author=actor)
     for m in sorted(movements,key=lambda m:m.valuation.sequence,reverse=True):
