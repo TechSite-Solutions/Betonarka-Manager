@@ -12,7 +12,7 @@ from catalog.calculation import uuid_value
 from .services import authorize, products
 from .models import RecipeRevision
 
-CATEGORIES=("electricity","labor","fuel","maintenance","overhead","other")
+CATEGORIES=("electricity","labor","fuel","maintenance","transport","waste","overhead","other")
 ZERO=Decimal("0")
 def money(value):
     if not isinstance(value,str) or not re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,4})?",value):
