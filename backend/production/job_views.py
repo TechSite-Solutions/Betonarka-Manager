@@ -177,3 +177,16 @@ def direct_costs(request,organization_id,plant_id,order_id):
         return JsonResponse(costs.report(request.user,org,plant_id,order_id,page_number(request)))
     except (PermissionDenied,ValidationError,IntegrityError,Order.DoesNotExist) as exc:
         return failure(exc)
+
+
+@never_cache
+@require_GET
+def cost_review(request,organization_id,plant_id,order_id):
+    from .cost_review import review
+    org,error=scoped(request,organization_id)
+    if error is not None:
+        return error
+    try:
+        return JsonResponse(review(request.user,org,plant_id,order_id))
+    except (PermissionDenied,ValidationError,Order.DoesNotExist) as exc:
+        return failure(exc)

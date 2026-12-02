@@ -39,3 +39,5 @@ Earlier Phase 0–4G: see [ERP-DEVELOPMENT.md](ERP-DEVELOPMENT.md) and Git histo
 2026-12-02 — I-02A-read full CI 127/127 twice; added immutable pending purchase correction evidence, dedicated permission, Czech UI, migration and two regression methods. Exact new-code CI pending.
 
 2026-12-02 — I-02B.1 full CI 129/129 twice; added separate direct non-material order cost evidence registry, permissions, Czech UI and two regression methods. Exact new-code CI pending.
+
+2026-12-02 — I-03A full CI 131/131 twice; added coherent order cost coverage review, Czech overview and two regression methods. Exact new-code CI pending.

@@ -90,6 +90,7 @@ urlpatterns = [
     path("api/v1/organizations/<uuid:organization_id>/inventory/<uuid:plant_id>/valuation/<uuid:product_id>/checkpoint/", valuation_views.checkpoint),
     path("api/v1/organizations/<uuid:organization_id>/production/<uuid:plant_id>/orders/<uuid:order_id>/actual-costs/", job_views.actual_costs),
     path("api/v1/organizations/<uuid:organization_id>/production/<uuid:plant_id>/orders/<uuid:order_id>/direct-costs/", job_views.direct_costs),
+    path("api/v1/organizations/<uuid:organization_id>/production/<uuid:plant_id>/orders/<uuid:order_id>/cost-review/", job_views.cost_review),
     path("api/v1/organizations/<uuid:organization_id>/production/<uuid:plant_id>/jobs/<uuid:job_id>/batches/<uuid:batch_id>/void/", job_views.void_batch),
     path("api/v1/organizations/<uuid:organization_id>/production/<uuid:plant_id>/jobs/<uuid:job_id>/batches/<uuid:batch_id>/waste/", job_views.observe_waste),
 ]

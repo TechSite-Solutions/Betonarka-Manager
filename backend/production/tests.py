@@ -1069,3 +1069,102 @@ class ProductionTests(TestCase):
         self.client.force_login(self.owner)
         set_module(self.owner,self.org,"production",False,"Synthetic disable")
         self.assertEqual(self.client.get(path).status_code,403)
+
+
+    def test_cost_review_distinguishes_empty_partial_and_verified_zero(self):
+        from .models import DirectCostEvidence
+        from inventory.models import ValuationEvent
+        from core.models import AuditEvent
+        job,url,payload,cement,sand=self.prepare_batch()
+        path=self.base+"orders/"+job["order_id"]+"/cost-review/"
+        direct_path=self.base+"orders/"+job["order_id"]+"/direct-costs/"
+        empty=self.client.get(path)
+        self.assertEqual(empty.status_code,200,empty.content)
+        empty=empty.json()
+        self.assertIsNone(empty["material"]["known_amount"])
+        self.assertEqual(empty["material"]["issue_count"],0)
+        self.assertIsNone(empty["direct"]["known_amount"])
+        self.assertFalse(empty["complete"])
+        self.initialize_material_value(self.cement,"0","4000")
+        response=self.record_batch(url,payload)
+        self.assertEqual(response.status_code,201,response.content)
+        self.assertEqual(self.client.post(direct_path,{"category":"energy","source":"DEMO-METER",
+            "document":"DEMO-REVIEW-COST","line_reference":"1","amount":"123.45","reason":"Synthetic direct cost",
+            "order_version":empty["order_version"],"request_id":str(uuid4()),"confirm_direct_nonoverlap":True},
+            content_type="application/json").status_code,201)
+        counts=lambda:(Movement.objects.count(),ValuationEvent.objects.count(),DirectCostEvidence.objects.count(),AuditEvent.objects.count())
+        before=counts()
+        response=self.client.get(path)
+        self.assertEqual(response.status_code,200,response.content)
+        row=response.json()
+        self.assertEqual(row["produced_m3"],"4.000")
+        self.assertFalse(row["production_complete"])
+        self.assertEqual(row["material"],{"known_amount":"0.00","recorded_batches_amount":None,
+            "valuation_complete":False,"issue_count":2,"known_issues":1,"unknown_issues":1})
+        self.assertEqual(row["direct"]["known_amount"],"123.45")
+        self.assertEqual(row["direct"]["missing_categories"],["labor","fuel","external_transport","direct_service"])
+        self.assertIn("material_valuation_incomplete",row["blockers"])
+        self.assertIn("production_incomplete",row["blockers"])
+        self.assertFalse(row["nonoverlap_verified"])
+        for key in ("combined_cost","full_cost","cost_per_m3","margin"):
+            self.assertIsNone(row[key])
+        self.assertEqual(self.client.post(path,{},content_type="application/json").status_code,405)
+        self.assertEqual(counts(),before)
+        # A later valuation checkpoint cannot fill a historically unknown issue.
+        self.initialize_material_value(self.sand,"2840","7.1")
+        self.assertEqual(self.client.get(path).json(),row)
+
+    def test_cost_review_requires_both_grants_and_withholds_total_even_with_all_categories(self):
+        from .models import DirectCostEvidence
+        from inventory.models import ValuationEvent
+        from core.models import AuditEvent
+        job,url,payload,cement,sand=self.prepare_batch()
+        self.initialize_material_value(self.cement,"8000","4000")
+        self.initialize_material_value(self.sand,"4000","10")
+        self.assertEqual(self.record_batch(url,payload).status_code,201)
+        second={**payload,"reference":"DEMO-REVIEW-SECOND","quantity_m3":"6","version":2,
+            "request_id":str(uuid4()),"inputs":[{"storage_id":str(cement.pk),"quantity":"1750","sequence":2},
+                {"storage_id":str(sand.pk),"quantity":"4.6","sequence":2}]}
+        response=self.record_batch(url,second)
+        self.assertEqual(response.status_code,201,response.content)
+        path=self.base+"orders/"+job["order_id"]+"/cost-review/"
+        direct_path=self.base+"orders/"+job["order_id"]+"/direct-costs/"
+        version=self.client.get(direct_path).json()["order_version"]
+        for index,category in enumerate(("energy","labor","fuel","external_transport","direct_service")):
+            response=self.client.post(direct_path,{"category":category,"source":"DEMO-SOURCE",
+                "document":"DEMO-ALL-COST","line_reference":str(index+1),"amount":"0.01",
+                "reason":"Synthetic direct expense","order_version":version,"request_id":str(uuid4()),
+                "confirm_direct_nonoverlap":True},content_type="application/json")
+            self.assertEqual(response.status_code,201,response.content)
+        counts=lambda:(Movement.objects.count(),ValuationEvent.objects.count(),DirectCostEvidence.objects.count(),AuditEvent.objects.count())
+        before=counts()
+        common=["production.view","orders.view","inventory.view"]
+        material_grants=["production.actual_cost.view","inventory.valuation.view"]
+        direct_grants=["production.direct_cost.view"]
+        for index,grants in enumerate((material_grants,direct_grants,material_grants+direct_grants)):
+            reader=get_user_model().objects.create_user(username=f"synthetic-cost-review-{index}")
+            add_member(self.owner,self.org,reader,permissions=common+grants,all_plants=False,plant_ids=[str(self.a.pk)])
+            self.client.force_login(reader)
+            response=self.client.get(path)
+            self.assertEqual(response.status_code,200 if index==2 else 403,response.content)
+        row=response.json()
+        self.assertTrue(row["production_complete"])
+        self.assertTrue(row["material"]["valuation_complete"])
+        self.assertEqual(row["material"]["known_amount"],"9000.00")
+        self.assertEqual(row["material"]["known_issues"],4)
+        self.assertEqual(row["direct"]["known_amount"],"0.05")
+        self.assertEqual(row["direct"]["missing_categories"],[])
+        self.assertFalse(row["direct"]["coverage_verified"])
+        self.assertFalse(row["complete"])
+        self.assertIsNone(row["combined_cost"])
+        self.assertIsNone(row["full_cost"])
+        self.assertIsNone(row["margin"])
+        self.assertIn("nonoverlap_unverified",row["blockers"])
+        self.assertEqual(self.client.get(path.replace(self.base,self.other_base)).status_code,403)
+        self.client.force_login(self.foreign)
+        self.assertEqual(self.client.get(path).status_code,404)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.get(path.replace(self.base,self.other_base)).status_code,404)
+        self.assertEqual(counts(),before)
+        set_module(self.owner,self.org,"inventory",False,"Synthetic disable")
+        self.assertEqual(self.client.get(path).status_code,403)

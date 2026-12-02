@@ -5,7 +5,7 @@ type Report={order_id:string;order_version:number;order_status:string;known_subt
 const categories:Record<string,string>={energy:"Energie",labor:"Přímá práce",fuel:"Palivo",external_transport:"Externí doprava",direct_service:"Přímá služba"};
 const money=(n:string|null)=>n===null?"Neznámé":n.replace(".",",")+" Kč";
 const fresh=()=>({category:"energy",source:"",document:"",line_reference:"1",amount:"",reason:"",request_id:crypto.randomUUID(),confirm_direct_nonoverlap:false});
-export function DirectCosts({base,orderId,revision,canRecord,request}:{base:string;orderId:string;revision:number;canRecord:boolean;request:Request}){
+export function DirectCosts({base,orderId,revision,canRecord,request,onChanged}:{base:string;orderId:string;revision:number;canRecord:boolean;request:Request;onChanged:()=>void}){
   const [report,setReport]=useState<Report|null>(null);
   const [page,setPage]=useState(1);
   const [refresh,setRefresh]=useState(0);
@@ -23,7 +23,7 @@ export function DirectCosts({base,orderId,revision,canRecord,request}:{base:stri
   async function submit(e:FormEvent){
     e.preventDefault();if(!canRecord||busy||!report||report.order_status!=="planned"||!draft.confirm_direct_nonoverlap)return;
     setBusy(true);setError("");
-    try{await request<Entry>(url,{...draft,order_version:report.order_version});setDraft(fresh());setReport(null);setPage(1);setRefresh(n=>n+1);}
+    try{await request<Entry>(url,{...draft,order_version:report.order_version});setDraft(fresh());setReport(null);setPage(1);setRefresh(n=>n+1);onChanged();}
     catch(e){setError(e instanceof Error?e.message:"Náklad nelze uložit.");}finally{setBusy(false);}
   }
   const current=report?.order_id===orderId&&report.page===page?report:null;
