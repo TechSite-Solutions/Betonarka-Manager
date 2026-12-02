@@ -1137,16 +1137,21 @@ class ProductionTests(TestCase):
                 "confirm_direct_nonoverlap":True},content_type="application/json")
             self.assertEqual(response.status_code,201,response.content)
         counts=lambda:(Movement.objects.count(),ValuationEvent.objects.count(),DirectCostEvidence.objects.count(),AuditEvent.objects.count())
-        before=counts()
         common=["production.view","orders.view","inventory.view"]
         material_grants=["production.actual_cost.view","inventory.valuation.view"]
         direct_grants=["production.direct_cost.view"]
+        readers=[]
         for index,grants in enumerate((material_grants,direct_grants,material_grants+direct_grants)):
             reader=get_user_model().objects.create_user(username=f"synthetic-cost-review-{index}")
             add_member(self.owner,self.org,reader,permissions=common+grants,all_plants=False,plant_ids=[str(self.a.pk)])
+            readers.append(reader)
+        # Membership creation legitimately appends audit events. Snapshot after setup.
+        before=counts()
+        for index,reader in enumerate(readers):
             self.client.force_login(reader)
             response=self.client.get(path)
             self.assertEqual(response.status_code,200 if index==2 else 403,response.content)
+            self.assertEqual(counts(),before)
         row=response.json()
         self.assertTrue(row["production_complete"])
         self.assertTrue(row["material"]["valuation_complete"])
