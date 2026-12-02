@@ -74,7 +74,7 @@ def create_storage(actor,org,plant_id,data):
     if not re.fullmatch(r"[A-Z0-9][A-Z0-9._-]{0,39}",code):
         raise ValidationError("Neplatný kód skladu.")
     kind=data.get("kind")
-    if kind not in dict(KINDS):
+    if not isinstance(kind,str) or kind not in dict(KINDS):
         raise ValidationError("Neplatný druh skladu.")
     cap=None if data.get("capacity") is None else number(data.get("capacity"))
     if cap is not None:
