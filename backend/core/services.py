@@ -6,7 +6,7 @@ from django.db import transaction
 from uuid import UUID
 from .models import AuditEvent, Grant, Membership, ModuleState, Organization, Plant, PlantAccess
 
-PERMISSIONS = frozenset({"plants.manage", "members.manage", "modules.manage", "audit.view", "crm.view", "crm.write", "crm.notes", "crm.terms.view", "crm.terms.write"})
+PERMISSIONS = frozenset({"plants.manage", "members.manage", "modules.manage", "audit.view", "crm.view", "crm.write", "crm.notes", "crm.terms.view", "crm.terms.write", "catalog.view", "catalog.write", "pricing.view", "pricing.write"})
 OPTIONAL_MODULES = frozenset({"crm", "catalog", "pricing", "orders", "dispatch", "transport", "production", "inventory", "invoicing", "payments", "documents", "shop", "analytics", "integrations", "employees"})
 
 # Prerequisites for operational features; activation is not a claim of implementation.
