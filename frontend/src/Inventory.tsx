@@ -2,6 +2,7 @@ import {useEffect,useState,type FormEvent} from "react";
 import "./customers.css";
 import "./inventory.css";
 import {Purchases} from "./Purchases";
+import {InventoryValuation} from "./InventoryValuation";
 type Request=<T>(url:string,data?:object)=>Promise<T>;
 type Plant={id:string;name:string};
 type Product={id:string;name:string;sku:string;unit:string};
@@ -103,6 +104,7 @@ function PlantInventory({organization,plant,permissions,request}:{organization:s
       <small>Zásoba je účetní evidence pohybů, nikoli živé měření hladiny. Nadlimitní množství vyžaduje kontrolu. Storno po novější inventuře není povoleno.</small>
       </>:<p>Vyberte materiál, případně jeho evidenční místo.</p>}
     </article></div>
+    {permissions.includes("inventory.valuation.view")&&<InventoryValuation key={revision} base={base} permissions={permissions} request={request}/>}
     {permissions.includes("inventory.purchase.view")&&<Purchases base={base} permissions={permissions} request={request} onChanged={()=>{setDraft(null);setRevision(n=>n+1);}}/>}
   </section>;
 }
