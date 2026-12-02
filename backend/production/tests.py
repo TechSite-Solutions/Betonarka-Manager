@@ -449,3 +449,86 @@ class ProductionTests(TestCase):
         c=Client(enforce_csrf_checks=True)
         c.force_login(self.owner)
         self.assertEqual(c.post(url,payload,content_type="application/json").status_code,403)
+
+    def initialize_material_value(self,product,value,quantity):
+        from inventory.valuation import latest,checkpoint
+        previous=latest(self.a,product.pk)
+        return checkpoint(self.owner,self.org,self.a.pk,product.pk,{"sequence":previous.sequence if previous else 0,
+            "quantity":quantity,"value":value,"reason":"Verified synthetic opening valuation"})
+
+    def test_historical_material_cost_report_and_price_change(self):
+        from inventory.models import ValuationEvent
+        from inventory.purchases import save_supplier,receive
+        job,url,payload,cement,sand=self.prepare_batch()
+        self.initialize_material_value(self.cement,"8000","4000")
+        self.initialize_material_value(self.sand,"4000","10")
+        report_url=self.base+"orders/"+job["order_id"]+"/actual-costs/"
+        before=self.client.get(report_url).json()
+        self.assertIsNone(before["actual_cost"])
+        self.assertFalse(before["production_complete"])
+        self.assertFalse(before["valuation_complete"])
+        response=self.record_batch(url,payload)
+        self.assertEqual(response.status_code,201,response.content)
+        count=ValuationEvent.objects.count()
+        r=self.client.get(report_url)
+        self.assertEqual(r.status_code,200,r.content)
+        data=r.json()
+        self.assertEqual(data["planned_m3"],"10.000")
+        self.assertEqual(data["produced_m3"],"4.000")
+        self.assertTrue(data["valuation_complete"])
+        self.assertFalse(data["production_complete"])
+        self.assertEqual(data["actual_cost"],"3660.00")
+        self.assertEqual(data["cost_per_m3"],"915.00")
+        batch=data["batches"][0]
+        self.assertEqual(batch["norm_at_actual_price"],"3600.00")
+        self.assertEqual(batch["consumption_variance"],"60.00")
+        self.assertEqual(batch["materials"][0]["actual_cost"],"2500.00")
+        self.assertEqual(batch["materials"][0]["consumption_variance"],"100.00")
+        self.assertEqual(batch["materials"][1]["consumption_variance"],"-40.00")
+        self.assertEqual(ValuationEvent.objects.count(),count)
+        supplier=save_supplier(self.owner,self.org,self.a.pk,{"name":"Synthetic later supplier"})
+        receive(self.owner,self.org,self.a.pk,{"supplier_id":str(supplier.pk),"storage_id":str(cement.pk),
+            "sequence":2,"document":"LATER-PRICE","line_reference":"1","quantity":"1000",
+            "unit_price":"4","request_id":str(uuid4())})
+        self.assertEqual(self.client.get(report_url).json()["actual_cost"],"3660.00")
+        second={**payload,"reference":"DEMO-BATCH-2","quantity_m3":"6","version":2,"request_id":str(uuid4()),
+            "inputs":[{"storage_id":str(cement.pk),"quantity":"1750","sequence":3},
+                      {"storage_id":str(sand.pk),"quantity":"4.6","sequence":2}]}
+        r=self.record_batch(url,second)
+        self.assertEqual(r.status_code,201,r.content)
+        final=self.client.get(report_url).json()
+        self.assertTrue(final["production_complete"])
+        self.assertTrue(final["valuation_complete"])
+        self.assertEqual(final["actual_cost"],"9933.33")
+        self.assertEqual(final["cost_per_m3"],"993.33")
+        self.assertEqual(len(final["batches"]),2)
+        self.assertEqual(final["products"][0]["actual_cost"],"9933.33")
+
+    def test_actual_cost_unknown_stays_unknown_and_permission(self):
+        job,url,payload,cement,sand=self.prepare_batch()
+        self.initialize_material_value(self.cement,"8000","4000")
+        r=self.record_batch(url,payload)
+        self.assertEqual(r.status_code,201,r.content)
+        report_url=self.base+"orders/"+job["order_id"]+"/actual-costs/"
+        before=self.client.get(report_url).json()
+        self.assertFalse(before["valuation_complete"])
+        self.assertEqual(before["known_cost"],"2500.00")
+        self.assertEqual(before["unknown_issues"],1)
+        self.assertIsNone(before["actual_cost"])
+        self.assertIsNone(before["batches"][0]["consumption_variance"])
+        self.initialize_material_value(self.sand,"2840","7.1")
+        self.assertIsNone(self.client.get(report_url).json()["actual_cost"])
+        self.client.force_login(self.worker)
+        self.assertEqual(self.client.get(report_url).status_code,403)
+        ordinary=self.client.get(url+"batches/").json()["batches"][0]
+        self.assertNotIn("actual_cost",ordinary)
+        reader=get_user_model().objects.create_user(username="synthetic-actual-cost-reader")
+        add_member(self.owner,self.org,reader,permissions=["production.view","orders.view","inventory.view",
+            "production.actual_cost.view","inventory.valuation.view"],all_plants=False,plant_ids=[str(self.a.pk)])
+        self.client.force_login(reader)
+        self.assertEqual(self.client.get(report_url).status_code,200)
+        self.assertEqual(self.client.get(report_url.replace(self.base,self.other_base)).status_code,403)
+        other=self.order(self.c25,"1",plant=self.b)
+        self.assertEqual(self.client.get(self.base+"orders/"+str(other.pk)+"/actual-costs/").status_code,404)
+        self.client.force_login(self.foreign)
+        self.assertEqual(self.client.get(report_url).status_code,404)
