@@ -127,3 +127,114 @@ class TransportTests(TestCase):
         c=Client(enforce_csrf_checks=True)
         c.force_login(self.owner)
         self.assertEqual(self.post(self.base+"trips/",self.payload(),c).status_code,403)
+
+    def confirm(self,order=0,version=None,confirmed=True):
+        o=self.orders[order]
+        return self.post(self.order_base+str(o.pk)+"/confirmation/",
+            {"version":version if version is not None else o.version,"confirmed":confirmed,"reason":"Synthetic customer agreement"})
+
+    def execute(self,trip,action,when,**values):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from unittest.mock import patch
+        now=datetime.fromisoformat(when).replace(tzinfo=ZoneInfo("Europe/Prague"))
+        with patch("transport.execution.timezone.now",return_value=now):
+            return self.post(self.base+"trips/"+trip["id"]+"/execute/",{
+                "version":trip["version"],"action":action,"reason":"Synthetic operation",**values})
+
+    def test_confirmation_and_partial_delivery_until_return(self):
+        self.client.force_login(self.owner)
+        self.assertEqual(self.confirm().status_code,400)
+        first=self.book()
+        second=self.book(self.payload(start="2027-01-05T10:00",end="2027-01-05T12:00"))
+        self.assertEqual(self.execute(first,"depart","2027-01-05T08:30",loaded_m3="8").status_code,400)
+        confirmation=self.confirm()
+        self.assertEqual(confirmation.status_code,200,confirmation.content)
+        order=confirmation.json()
+        self.assertIsNotNone(order["confirmed_at"])
+        self.assertEqual(order["fulfillment"]["status"],"confirmed")
+        self.assertEqual(self.execute(first,"depart","2027-01-05T07:59",loaded_m3="8").status_code,400)
+        self.assertEqual(self.execute(first,"depart","2027-01-05T08:30",loaded_m3="8.001").status_code,400)
+        r=self.execute(first,"depart","2027-01-05T08:30",loaded_m3="7.5")
+        self.assertEqual(r.status_code,200,r.content)
+        first=r.json()
+        self.assertEqual(first["stage"],"dispatched")
+        self.assertEqual(self.post(self.base+"trips/"+first["id"]+"/cancel/",{"version":first["version"],"reason":"Invalid"}).status_code,400)
+        self.assertEqual(self.confirm(version=order["version"],confirmed=False).status_code,400)
+        self.assertEqual(self.execute(second,"depart","2027-01-05T10:01",loaded_m3="8").status_code,400)
+        self.assertEqual(self.execute(first,"deliver","2027-01-05T10:05",delivered_m3="7.501").status_code,400)
+        r=self.execute(first,"deliver","2027-01-05T10:05",delivered_m3="6")
+        self.assertEqual(r.status_code,200,r.content)
+        first=r.json()
+        self.assertEqual(self.execute(second,"depart","2027-01-05T10:06",loaded_m3="8").status_code,400)
+        url=self.order_base+order["id"]+"/"
+        p=self.client.get(url).json()["fulfillment"]
+        self.assertEqual(p["status"],"partial")
+        self.assertEqual(p["delivered_m3"],"6.000")
+        self.assertEqual(p["remaining_m3"],"2.000")
+        self.assertEqual(p["undelivered_m3"],"10.000")
+        self.assertTrue(p["underallocated"])
+        self.assertEqual(self.execute(first,"return","2027-01-05T10:10").status_code,200)
+        r=self.execute(second,"depart","2027-01-05T10:15",loaded_m3="8")
+        self.assertEqual(r.status_code,200,r.content)
+        second=r.json()
+        r=self.execute(second,"deliver","2027-01-05T11:15",delivered_m3="8")
+        self.assertEqual(r.status_code,200,r.content)
+        self.assertEqual(self.execute(r.json(),"return","2027-01-05T11:45").status_code,200)
+        third=self.book({**self.payload(start="2027-01-05T12:00",end="2027-01-05T14:00",qty="2"),"order_version":order["version"]})
+        r=self.execute(third,"depart","2027-01-05T12:10",loaded_m3="2")
+        self.assertEqual(r.status_code,200,r.content)
+        r=self.execute(r.json(),"deliver","2027-01-05T13:00",delivered_m3="2")
+        self.assertEqual(r.status_code,200,r.content)
+        p=self.client.get(url).json()["fulfillment"]
+        self.assertEqual(p["status"],"delivered")
+        self.assertEqual(p["delivered_m3"],"16.000")
+        self.assertEqual(p["open_trips"],1)
+        self.assertEqual(self.execute(r.json(),"return","2027-01-05T13:30").status_code,200)
+        p=self.client.get(url).json()["fulfillment"]
+        self.assertEqual(p["status"],"complete")
+        self.assertEqual(p["undelivered_m3"],"0.000")
+        self.assertEqual(p["open_trips"],0)
+        self.assertEqual(p["loaded_m3"],"17.500")
+        self.assertTrue(AuditEvent.objects.filter(action="order.confirmed").exists())
+        self.assertEqual(AuditEvent.objects.filter(action="transport.trip_deliver").count(),3)
+        set_module(self.owner,self.org,"dispatch",True,"Enable")
+        data=self.client.get(f"/api/v1/organizations/{self.org.pk}/dispatch/week/",{"plant":str(self.a.pk),"week":"2027-01-04"}).json()
+        row=next(o for d in data["days"] for o in d["orders"] if o["id"]==order["id"])
+        self.assertEqual(row["fulfillment"]["status"],"complete")
+
+    def test_confirmation_permissions_and_withdraw_before_departure(self):
+        self.client.force_login(self.owner)
+        trip=self.book()
+        self.book(self.payload(start="2027-01-05T10:00",end="2027-01-05T12:00"))
+        self.client.force_login(self.staff)
+        self.assertEqual(self.confirm().status_code,403)
+        self.assertEqual(self.execute(trip,"depart","2027-01-05T08:30",loaded_m3="8").status_code,403)
+        self.client.force_login(self.owner)
+        r=self.confirm()
+        self.assertEqual(r.status_code,200,r.content)
+        order=r.json()
+        self.assertEqual(self.post(self.order_base+order["id"]+"/",{"version":order["version"],"reason":"Move","scheduled_local":"2027-01-06T08:00"}).status_code,400)
+        self.assertEqual(self.post(self.base+"trips/"+trip["id"]+"/cancel/",{"version":1,"reason":"Release"}).status_code,200)
+        self.assertTrue(self.client.get(self.order_base+order["id"]+"/").json()["fulfillment"]["underallocated"])
+        r=self.confirm(version=order["version"],confirmed=False)
+        self.assertEqual(r.status_code,200,r.content)
+        self.assertIsNone(r.json()["confirmed_at"])
+        self.assertTrue(AuditEvent.objects.filter(action="order.confirmation_withdrawn").exists())
+
+    def test_zero_delivery_and_stale_execution(self):
+        self.client.force_login(self.owner)
+        first=self.book()
+        self.book(self.payload(start="2027-01-05T10:00",end="2027-01-05T12:00"))
+        self.assertEqual(self.confirm().status_code,200)
+        r=self.execute(first,"depart","2027-01-05T08:30",loaded_m3="8")
+        self.assertEqual(r.status_code,200,r.content)
+        self.assertEqual(self.execute(first,"depart","2027-01-05T08:31",loaded_m3="8").status_code,400)
+        r=self.execute(r.json(),"deliver","2027-01-05T09:00",delivered_m3="0")
+        self.assertEqual(r.status_code,200,r.content)
+        self.assertEqual(r.json()["delivered_m3"],"0.000")
+        self.assertEqual(self.execute(r.json(),"return","2027-01-05T09:30").status_code,200)
+        p=self.client.get(self.base+"trips/",{"order":str(self.orders[0].pk)}).json()["totals"]
+        self.assertEqual(p["delivered_m3"],"0.000")
+        self.assertEqual(p["remaining_m3"],"8.000")
+        self.assertEqual(p["undelivered_m3"],"16.000")
