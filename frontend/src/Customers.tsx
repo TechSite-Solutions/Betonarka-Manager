@@ -1,5 +1,6 @@
 import {useEffect,useState,type FormEvent} from "react";
 import "./customers.css";
+import {CommercialTerms} from "./CommercialTerms";
 
 type Values={kind:string;name:string;ico:string;dic:string;phone:string;email:string;billing_address:string};
 type Customer=Values&{id:string;code:string;active:boolean;version:number};
@@ -113,6 +114,7 @@ export function Customers({organization,permissions,request}:{organization:strin
         <h4>Stavby a adresy</h4>{detail.sites.map(s=><div key={s.id} className="crm-line"><strong>{s.name}</strong><span>{s.address}</span></div>)}
         {write&&detail.active&&<button disabled={busy} onClick={()=>{setChildKind("sites");setChildName("");setChildAddress("");}}>+ Stavba</button>}
         {childKind&&<form className="crm-form" onSubmit={addChild}><label>{childKind==="contacts"?"Jméno":"Název stavby"}<input required maxLength={200} value={childName} onChange={e=>setChildName(e.target.value)}/></label>{childKind==="contacts"?<><label>Telefon<input type="tel" maxLength={64} value={childPhone} onChange={e=>setChildPhone(e.target.value)}/></label><label>E-mail<input type="email" maxLength={254} value={childEmail} onChange={e=>setChildEmail(e.target.value)}/></label></>:<label>Adresa<input required maxLength={500} value={childAddress} onChange={e=>setChildAddress(e.target.value)}/></label>}<div><button disabled={busy}>Přidat</button> <button type="button" onClick={()=>setChildKind(null)}>Zrušit</button></div></form>}
+        {permissions.includes("crm.terms.view")&&<CommercialTerms key={detail.id} url={base+detail.id+"/terms/"} canWrite={permissions.includes("crm.terms.write")} active={detail.active} request={request}/>}
         {notesAllowed&&<section className="crm-notes"><h4>Interní poznámky</h4><small>Pouze pro oprávněné osoby. Uvádějte věcné obchodní informace.</small>{notes.map(n=><div className="crm-line" key={n.id}><strong>{n.author} · {new Date(n.created_at).toLocaleString("cs-CZ",{timeZone:"Europe/Prague"})}</strong><span>{n.text}</span></div>)}<form onSubmit={e=>{e.preventDefault();void mutate(async()=>{await request(base+selected+"/notes/",{text:noteText});setNoteText("");});}}><textarea required maxLength={2000} value={noteText} aria-label="Interní poznámka" onChange={e=>setNoteText(e.target.value)}/><button disabled={busy||!noteText.trim()}>Přidat poznámku</button></form></section>}
       </>:<p>Vyberte zákazníka v adresáři.</p>}
       </article>
