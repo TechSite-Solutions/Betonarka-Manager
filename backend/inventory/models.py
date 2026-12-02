@@ -74,3 +74,24 @@ class PurchaseReceipt(models.Model):
             models.UniqueConstraint(fields=["supplier","request_id"],name="inventory_purchase_request"),
             models.CheckConstraint(condition=Q(unit_price__gte=0,net_total__gte=0),name="inventory_purchase_nonnegative"),
         ]
+
+class ValuationEvent(models.Model):
+    """Append-only management valuation of a plant's pooled material stock."""
+    id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    plant=models.ForeignKey("core.Plant",on_delete=models.PROTECT,related_name="valuation_events")
+    product=models.ForeignKey("catalog.Product",on_delete=models.PROTECT,related_name="valuation_events")
+    movement=models.OneToOneField(Movement,on_delete=models.PROTECT,null=True,blank=True,related_name="valuation")
+    sequence=models.PositiveIntegerField()
+    quantity=models.DecimalField(max_digits=24,decimal_places=3,null=True)
+    value=models.DecimalField(max_digits=34,decimal_places=2,null=True)
+    issue_cost=models.DecimalField(max_digits=34,decimal_places=2,null=True)
+    method=models.CharField(max_length=32)
+    reason=models.CharField(max_length=500)
+    author=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    created_at=models.DateTimeField(auto_now_add=True)
+    class Meta:
+        ordering=["-sequence"]
+        constraints=[
+            models.UniqueConstraint(fields=["plant","product","sequence"],name="inventory_valuation_sequence"),
+            models.CheckConstraint(condition=(Q(quantity__isnull=True)|Q(quantity__gte=0))&(Q(value__isnull=True)|Q(quantity__isnull=False,value__gte=0))&(Q(issue_cost__isnull=True)|Q(issue_cost__gte=0)),name="inventory_valuation_valid"),
+        ]
