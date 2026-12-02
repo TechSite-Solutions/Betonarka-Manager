@@ -123,3 +123,48 @@ class InventoryTests(TestCase):
         c=Client(enforce_csrf_checks=True)
         c.force_login(self.owner)
         self.assertEqual(self.post(url,{"kind":"count","sequence":0,"quantity":"0","reason":"Test","request_id":str(uuid4())},c).status_code,403)
+
+    def test_single_plant_warehouse_overview_groups_materials(self):
+        a=self.storage()
+        b=self.storage(code="SILO2",capacity="50")
+        foreign=self.storage(self.other_base)
+        pieces=self.storage(code="BLOCK",product_id=str(self.pieces.pk),capacity=None)
+        for storage,qty,base in [(a,"110",self.base),(b,"20",self.base),(foreign,"99",self.other_base),(pieces,"5",self.base)]:
+            self.assertEqual(self.move(base+"storages/"+storage["id"]+"/movements/","count",0,qty).status_code,201)
+        self.client.force_login(self.worker)
+        r=self.client.get(self.base+"overview/")
+        self.assertEqual(r.status_code,200,r.content)
+        data=r.json()
+        self.assertEqual(data["plant_id"],str(self.a.pk))
+        materials={m["sku"]:m for m in data["materials"]}
+        self.assertEqual(len(materials),2)
+        cement=materials["DEMO-CEMENT"]
+        self.assertEqual(cement["known_stock"],"130.000")
+        self.assertEqual(cement["capacity"],"150.000")
+        self.assertEqual(cement["free_capacity"],"30.000")
+        self.assertEqual(cement["known_over_capacity"],"10.000")
+        self.assertEqual(cement["available"],"130.000")
+        self.assertEqual(cement["reserved"],"0.000")
+        self.assertTrue(cement["stock_complete"])
+        self.assertEqual({p["id"] for p in cement["places"]},{a["id"],b["id"]})
+        self.assertIsNone(materials["DEMO-BLOCK"]["capacity"])
+        self.assertIsNone(materials["DEMO-BLOCK"]["free_capacity"])
+        self.assertEqual(materials["DEMO-BLOCK"]["known_stock"],"5.000")
+        self.assertEqual(len(self.client.get(self.base+"overview/",{"q":"cement"}).json()["materials"]),1)
+        self.assertEqual(self.client.get(self.other_base+"overview/").status_code,403)
+        self.client.force_login(self.foreign)
+        self.assertEqual(self.client.get(self.base+"overview/").status_code,404)
+
+    def test_overview_unknown_location_never_counts_as_zero(self):
+        known=self.storage()
+        self.storage(code="UNKNOWN",capacity=None)
+        self.assertEqual(self.move(self.base+"storages/"+known["id"]+"/movements/","count",0,"22.5").status_code,201)
+        row=self.client.get(self.base+"overview/").json()["materials"][0]
+        self.assertEqual(row["known_stock"],"22.500")
+        self.assertFalse(row["stock_complete"])
+        self.assertEqual(row["unknown_locations"],1)
+        self.assertIsNone(row["available"])
+        self.assertIsNone(row["capacity"])
+        self.assertIsNone(row["free_capacity"])
+        set_module(self.owner,self.org,"inventory",False,"Disable")
+        self.assertEqual(self.client.get(self.base+"overview/").status_code,403)
