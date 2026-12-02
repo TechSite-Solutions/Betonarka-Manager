@@ -2,6 +2,7 @@ import {useEffect,useState,type FormEvent} from "react";
 import "./customers.css";
 import "./inventory.css";
 import {ProductionJobs} from "./ProductionJobs";
+import {ProductionCosts} from "./ProductionCosts";
 type Request=<T>(url:string,data?:object)=>Promise<T>;
 type Plant={id:string;name:string;timezone?:string};
 type Product={id:string;name:string;sku:string;unit:string};
@@ -69,6 +70,7 @@ function PlantProduction({organization,plant,permissions,modules,request}:{organ
   const manage=permissions.includes("production.manage");
   const plan=["production.plan","orders.view","inventory.view"].every(p=>permissions.includes(p))&&["orders","inventory"].every(m=>modules.includes(m));
   const [product,setProduct]=useState<Product|null>(null);
+  const [costRevision,setCostRevision]=useState(0);
   const [day,setDay]=useState(()=>localDay(plant.timezone??"Europe/Prague"));
   const [days,setDays]=useState("7");
   const [result,setResult]=useState<Demand|null>(null);
@@ -79,7 +81,8 @@ function PlantProduction({organization,plant,permissions,modules,request}:{organ
     catch(e){setError(e instanceof Error?e.message:"Plán nelze vypočítat.");}
     finally{setBusy(false);}
   }
-  return <><div className="crm-layout"><aside className="crm-directory"><h3>Receptury betonu</h3><Picker base={base} kind="output" request={request} disabled={busy} onSelect={setProduct}/></aside><article className="crm-card">{product?<RecipeEditor key={product.id} base={base} product={product} manage={manage} request={request} onChanged={()=>setResult(null)}/>:<p>Vyberte beton z katalogu.</p>}</article></div>
+  return <><div className="crm-layout"><aside className="crm-directory"><h3>Receptury betonu</h3><Picker base={base} kind="output" request={request} disabled={busy} onSelect={setProduct}/></aside><article className="crm-card">{product?<RecipeEditor key={product.id} base={base} product={product} manage={manage} request={request} onChanged={()=>{setResult(null);setCostRevision(n=>n+1);}}/>:<p>Vyberte beton z katalogu.</p>}</article></div>
+    {product&&modules.includes("inventory")&&["production.cost.view","inventory.view","inventory.purchase.view"].every(p=>permissions.includes(p))&&<ProductionCosts key={product.id+":"+costRevision} base={base} productId={product.id} request={request}/>}
     {["orders.view","inventory.view"].every(p=>permissions.includes(p))&&["orders","inventory"].every(m=>modules.includes(m))&&<ProductionJobs base={base} organization={organization} plantId={plant.id} canPlan={plan} canRecord={permissions.includes("production.record")&&permissions.includes("inventory.move")} request={request}/>}
     {plan&&<section className="crm-notes inventory"><h3>Plán potřeby materiálu</h3>
       <p>Hrubá potřeba všech interně naplánovaných objednávek v období podle aktuálních receptur. Nejde o zbývající výrobu, rezervaci ani výdej; již dodané objednávky mohou být zahrnuty.</p>
