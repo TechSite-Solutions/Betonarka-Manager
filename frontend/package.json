@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build"
+    "test:legacy": "node --test tests/legacy-preview.test.mjs",
+    "build": "npm run test:legacy && tsc --noEmit && vite build"
   },
   "dependencies": {
     "react": "^19.0.0",
