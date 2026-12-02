@@ -135,3 +135,28 @@ class RawWasteObservation(models.Model):
             models.UniqueConstraint(fields=["plant","reference"],name="production_raw_waste_reference_unique"),
             models.UniqueConstraint(fields=["plant","request_id"],name="production_raw_waste_request_unique"),
         ]
+
+
+class DirectCostEvidence(models.Model):
+    """Documented non-material cost attributable to a single order; not accounting."""
+    id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    plant=models.ForeignKey("core.Plant",on_delete=models.PROTECT,related_name="direct_cost_evidence")
+    order=models.ForeignKey("orders.Order",on_delete=models.PROTECT,related_name="direct_cost_evidence")
+    category=models.CharField(max_length=24)
+    source=models.CharField(max_length=80)
+    document=models.CharField(max_length=100)
+    line_reference=models.CharField(max_length=40)
+    amount=models.DecimalField(max_digits=24,decimal_places=2)
+    order_version=models.PositiveIntegerField()
+    request_id=models.UUIDField()
+    reason=models.CharField(max_length=500)
+    author=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    created_at=models.DateTimeField(auto_now_add=True)
+    class Meta:
+        ordering=["-created_at","id"]
+        constraints=[
+            models.CheckConstraint(condition=models.Q(amount__gt=0),name="production_direct_cost_positive"),
+            models.CheckConstraint(condition=models.Q(category__in=["energy","labor","fuel","external_transport","direct_service"]),name="production_direct_cost_category"),
+            models.UniqueConstraint(fields=["plant","source","document","line_reference"],name="production_direct_cost_source_line"),
+            models.UniqueConstraint(fields=["plant","request_id"],name="production_direct_cost_request"),
+        ]

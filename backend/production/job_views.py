@@ -160,3 +160,20 @@ def observe_waste(request,organization_id,plant_id,job_id,batch_id):
         return JsonResponse(serialize(observe(request.user,org,plant_id,job_id,batch_id,body(request))))
     except (PermissionDenied,ValidationError,IntegrityError,ProductionJob.DoesNotExist,ProductionBatch.DoesNotExist) as exc:
         return failure(exc)
+
+
+@never_cache
+@csrf_protect
+@require_http_methods(["GET","POST"])
+def direct_costs(request,organization_id,plant_id,order_id):
+    from . import direct_costs as costs
+    org,error=scoped(request,organization_id)
+    if error is not None:
+        return error
+    try:
+        if request.method=="POST":
+            row,created=costs.record(request.user,org,plant_id,order_id,body(request))
+            return JsonResponse(costs.serialize(row),status=201 if created else 200)
+        return JsonResponse(costs.report(request.user,org,plant_id,order_id,page_number(request)))
+    except (PermissionDenied,ValidationError,IntegrityError,Order.DoesNotExist) as exc:
+        return failure(exc)

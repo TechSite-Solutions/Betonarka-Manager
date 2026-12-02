@@ -984,3 +984,88 @@ class ProductionTests(TestCase):
         unknown=self.client.get(path+response.json()["id"]+"/ledger-review/").json()
         self.assertIsNone(unknown["book_balance"])
         self.assertEqual(unknown["movements"],[])
+
+
+    def test_direct_cost_evidence_separate_from_materials_and_missing_categories(self):
+        from .models import DirectCostEvidence
+        from inventory.models import ValuationEvent
+        from core.models import AuditEvent
+        job,url,payload,cement,sand=self.prepare_batch()
+        self.initialize_material_value(self.cement,"8000","4000")
+        self.initialize_material_value(self.sand,"4000","10")
+        self.assertEqual(self.record_batch(url,payload).status_code,201)
+        path=self.base+"orders/"+job["order_id"]+"/direct-costs/"
+        material_path=self.base+"orders/"+job["order_id"]+"/actual-costs/"
+        material=self.client.get(material_path).json()
+        before=(Movement.objects.count(),ValuationEvent.objects.count())
+        empty=self.client.get(path).json()
+        self.assertIsNone(empty["known_subtotal"])
+        self.assertFalse(empty["complete"])
+        data={"category":"energy","source":"DEMO-METER","document":"DEMO-COST","line_reference":"1",
+            "amount":"123.45","reason":"Synthetic directly attributable expense","order_version":empty["order_version"],
+            "request_id":str(uuid4()),"confirm_direct_nonoverlap":True}
+        response=self.client.post(path,data,content_type="application/json")
+        self.assertEqual(response.status_code,201,response.content)
+        retry=self.client.post(path,data,content_type="application/json")
+        self.assertEqual(retry.status_code,200,retry.content)
+        self.assertEqual(retry.json(),response.json())
+        self.assertEqual(self.client.post(path,{**data,"amount":"123.46"},content_type="application/json").status_code,400)
+        self.assertEqual(self.client.post(path,{**data,"category":"labor","line_reference":"2","amount":"200.00","request_id":str(uuid4())},content_type="application/json").status_code,201)
+        result=self.client.get(path).json()
+        self.assertEqual(result["known_subtotal"],"323.45")
+        self.assertFalse(result["complete"])
+        categories={x["category"]:x for x in result["categories"]}
+        self.assertEqual(categories["energy"]["known_amount"],"123.45")
+        self.assertIsNone(categories["fuel"]["known_amount"])
+        self.assertEqual(self.client.get(material_path).json(),material)
+        self.assertEqual((Movement.objects.count(),ValuationEvent.objects.count()),before)
+        self.assertEqual(AuditEvent.objects.filter(action="production.direct_cost_recorded").count(),2)
+        for mutate in (lambda:DirectCostEvidence.objects.all().update(reason="Rewrite"),lambda:DirectCostEvidence.objects.all().delete()):
+            with self.assertRaises(DatabaseError):
+                with transaction.atomic():
+                    mutate()
+
+    def test_direct_cost_validation_scope_and_duplicate_source(self):
+        from .models import DirectCostEvidence
+        self.client.force_login(self.owner)
+        order=self.order(self.c25,"10")
+        other=self.order(self.c25,"1")
+        path=self.base+"orders/"+str(order.pk)+"/direct-costs/"
+        other_path=self.base+"orders/"+str(other.pk)+"/direct-costs/"
+        data={"category":"fuel","source":"DEMO-SOURCE","document":"DEMO-COST","line_reference":"1","amount":"1.01",
+            "reason":"Synthetic direct expense","order_version":self.client.get(path).json()["order_version"],
+            "request_id":str(uuid4()),"confirm_direct_nonoverlap":True}
+        for change in ({"category":"material"},{"amount":"0"},{"amount":"-1"},{"amount":"1.001"},{"amount":1},
+            {"source":"ß"*80},{"document":""},{"reason":""},{"confirm_direct_nonoverlap":False},{"order_version":0}):
+            self.assertEqual(self.client.post(path,{**data,**change},content_type="application/json").status_code,400)
+        self.client.force_login(self.worker)
+        self.assertEqual(self.client.get(path).status_code,403)
+        self.assertEqual(self.client.post(path,data,content_type="application/json").status_code,403)
+        self.client.force_login(self.foreign)
+        self.assertEqual(self.client.get(path).status_code,404)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.get(path.replace(self.base,self.other_base)).status_code,404)
+        c=Client(enforce_csrf_checks=True)
+        c.force_login(self.owner)
+        self.assertEqual(c.post(path,data,content_type="application/json").status_code,403)
+        self.assertEqual(DirectCostEvidence.objects.count(),0)
+        reader=get_user_model().objects.create_user(username="synthetic-direct-reader")
+        recorder=get_user_model().objects.create_user(username="synthetic-direct-recorder")
+        grants=["production.view","orders.view","inventory.view","production.direct_cost.view"]
+        add_member(self.owner,self.org,reader,permissions=grants,all_plants=False,plant_ids=[str(self.a.pk)])
+        add_member(self.owner,self.org,recorder,permissions=grants+["production.direct_cost.record"],all_plants=False,plant_ids=[str(self.a.pk)])
+        self.client.force_login(reader)
+        self.assertEqual(self.client.get(path).status_code,200)
+        self.assertEqual(self.client.post(path,data,content_type="application/json").status_code,403)
+        self.assertEqual(self.client.get(path.replace(self.base,self.other_base)).status_code,403)
+        self.assertEqual(self.client.get(path,{"page":0}).status_code,400)
+        self.client.force_login(recorder)
+        response=self.client.post(path,data,content_type="application/json")
+        self.assertEqual(response.status_code,201,response.content)
+        version=self.client.get(other_path).json()["order_version"]
+        self.assertEqual(self.client.post(other_path,{**data,"order_version":version,"source":"demo-source","request_id":str(uuid4())},content_type="application/json").status_code,400)
+        self.assertEqual(self.client.post(other_path,{**data,"order_version":version,"document":"DEMO-OTHER"},content_type="application/json").status_code,400)
+        self.assertEqual(DirectCostEvidence.objects.count(),1)
+        self.client.force_login(self.owner)
+        set_module(self.owner,self.org,"production",False,"Synthetic disable")
+        self.assertEqual(self.client.get(path).status_code,403)
