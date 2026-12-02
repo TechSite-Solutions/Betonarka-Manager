@@ -357,3 +357,95 @@ class ProductionTests(TestCase):
         self.assertEqual(self.client.get(self.base+"jobs/").status_code,403)
         set_module(self.owner,self.org,"production",False,"Disable production")
         self.assertEqual({m["sku"]:m for m in self.client.get(url).json()["materials"]}["DEMO-CEMENT"]["reserved"],"3000.000")
+
+    def cost_fixture(self):
+        from inventory.purchases import save_supplier,receive
+        self.client.force_login(self.owner)
+        recipe=self.recipe().json()
+        cement=self.stock(self.cement,"100")
+        sand=self.stock(self.sand,"10")
+        supplier=save_supplier(self.owner,self.org,self.a.pk,{"name":"Synthetic price supplier"})
+        def purchase(storage,doc,price,seq):
+            return receive(self.owner,self.org,storage.plant_id,{"supplier_id":str(supplier.pk),
+                "storage_id":str(storage.pk),"sequence":seq,"document":doc,"line_reference":"1",
+                "quantity":"1","unit_price":price,"request_id":str(uuid4())})
+        purchase(cement,"DEMO-OLD","2.0000",1)
+        latest=purchase(cement,"DEMO-NEW","2.5000",2)
+        purchase(sand,"DEMO-SAND","400",1)
+        payload={"recipe_id":recipe["id"],"volume_m3":"10","per_m3":{
+            "electricity":"10","labor":"20","fuel":"5","maintenance":"5","transport":"30","waste":"3","overhead":"7","other":"0"},
+            "fixed_cost":"200","sale_per_m3":"1500"}
+        return self.base+"costs/"+str(self.c25.pk)+"/",payload,latest
+
+    def cost_post(self,url,payload):
+        return self.client.post(url,payload,content_type="application/json")
+
+    def test_cost_estimate_exact_and_latest_price_no_writes(self):
+        from inventory.models import PurchaseReceipt
+        from inventory.purchases import save_supplier,receive
+        from core.models import AuditEvent
+        url,payload,latest=self.cost_fixture()
+        foreign_storage=self.stock(self.cement,"100",plant=self.b)
+        foreign_supplier=save_supplier(self.owner,self.org,self.b.pk,{"name":"Synthetic other plant"})
+        receive(self.owner,self.org,self.b.pk,{"supplier_id":str(foreign_supplier.pk),
+            "storage_id":str(foreign_storage.pk),"sequence":1,"document":"OTHER-PLANT","line_reference":"1",
+            "quantity":"1","unit_price":"99","request_id":str(uuid4())})
+        before=(Movement.objects.count(),PurchaseReceipt.objects.count(),AuditEvent.objects.count())
+        r=self.cost_post(url,payload)
+        self.assertEqual(r.status_code,200,r.content)
+        data=r.json()
+        self.assertTrue(data["complete"])
+        self.assertEqual(data["material_cost"],"10500.00")
+        self.assertEqual(data["additional_cost"],"1000.00")
+        self.assertEqual(data["estimated_cost"],"11500.00")
+        self.assertEqual(data["estimated_cost_per_m3"],"1150.00")
+        self.assertEqual(data["scenario_revenue"],"15000.00")
+        self.assertEqual(data["scenario_difference"],"3500.00")
+        self.assertEqual(data["scenario_margin_percent"],"23.33")
+        lines={m["product_id"]:m for m in data["materials"]}
+        self.assertEqual(lines[str(self.cement.pk)]["receipt_id"],str(latest.pk))
+        self.assertEqual(lines[str(self.cement.pk)]["unit_price"],"2.5000")
+        self.assertEqual(lines[str(self.sand.pk)]["quantity"],"7.500000")
+        self.assertEqual((Movement.objects.count(),PurchaseReceipt.objects.count(),AuditEvent.objects.count()),before)
+        zero=self.cost_post(url,{**payload,"sale_per_m3":"0"}).json()
+        self.assertIsNone(zero["scenario_margin_percent"])
+        self.assertEqual(zero["scenario_difference"],"-11500.00")
+        no_sale=self.cost_post(url,{**payload,"sale_per_m3":None}).json()
+        self.assertIsNone(no_sale["scenario_revenue"])
+        self.assertIsNone(no_sale["scenario_difference"])
+
+    def test_cost_missing_prices_and_stale_recipe(self):
+        self.client.force_login(self.owner)
+        recipe=self.recipe().json()
+        from .costs import CATEGORIES
+        payload={"recipe_id":recipe["id"],"volume_m3":"1","per_m3":{k:"0" for k in CATEGORIES},
+            "fixed_cost":"0","sale_per_m3":"1000"}
+        url=self.base+"costs/"+str(self.c25.pk)+"/"
+        r=self.cost_post(url,payload)
+        self.assertEqual(r.status_code,200,r.content)
+        data=r.json()
+        self.assertFalse(data["complete"])
+        self.assertEqual(len(data["missing_prices"]),2)
+        self.assertIsNone(data["material_cost"])
+        self.assertIsNone(data["estimated_cost"])
+        self.assertIsNone(data["scenario_difference"])
+        self.assertEqual(self.recipe(version=1).status_code,201)
+        self.assertEqual(self.cost_post(url,payload).status_code,400)
+
+    def test_cost_explicit_expenses_scope_and_permissions(self):
+        url,payload,_=self.cost_fixture()
+        for change in [{"volume_m3":"0"},{"volume_m3":"1000001"},{"fixed_cost":"-1"},
+                       {"per_m3":{}},{"sale_per_m3":"-100"},{"fixed_cost":0}]:
+            self.assertEqual(self.cost_post(url,{**payload,**change}).status_code,400)
+        self.client.force_login(self.worker)
+        self.assertEqual(self.cost_post(url,payload).status_code,403)
+        reader=get_user_model().objects.create_user(username="synthetic-cost-reader")
+        add_member(self.owner,self.org,reader,permissions=["production.view","production.cost.view","inventory.view","inventory.purchase.view"],all_plants=False,plant_ids=[str(self.a.pk)])
+        self.client.force_login(reader)
+        self.assertEqual(self.cost_post(url,payload).status_code,200)
+        self.assertEqual(self.cost_post(url.replace(self.base,self.other_base),payload).status_code,403)
+        self.client.force_login(self.foreign)
+        self.assertEqual(self.cost_post(url,payload).status_code,404)
+        c=Client(enforce_csrf_checks=True)
+        c.force_login(self.owner)
+        self.assertEqual(c.post(url,payload,content_type="application/json").status_code,403)
