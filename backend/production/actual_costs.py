@@ -73,7 +73,7 @@ def order_report(actor,org,plant_id,order_id):
     order=get_order(actor,org,order_id)
     if order.plant_id!=plant.pk:
         raise Order.DoesNotExist()
-    rows=ProductionBatch.objects.filter(plant=plant,job__order=order)
+    rows=ProductionBatch.objects.filter(plant=plant,job__order=order,void_record__isnull=True)
     if rows.count()>500 or BatchInput.objects.filter(batch__in=rows).count()>10000:
         raise ValidationError("Příliš mnoho dávek nebo vstupů pro souhrn objednávky.")
     batches=list(rows.select_related("job__recipe__product").prefetch_related(Prefetch(
