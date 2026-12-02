@@ -319,3 +319,25 @@ class InventoryTests(TestCase):
         c=Client(enforce_csrf_checks=True)
         c.force_login(self.owner)
         self.assertEqual(self.post(url,payload,c).status_code,403)
+
+    def test_purchase_net_total_single_rounding_at_precision_boundary(self):
+        from decimal import Decimal,localcontext
+        from .purchases import net_line_total
+        with localcontext() as ctx:
+            ctx.prec=28
+            quantity=Decimal("99999999999.501")
+            price=Decimal("99999999999.9499")
+            self.assertEqual(net_line_total(quantity,price),Decimal("9999999999945090000000.02"))
+            self.assertEqual(net_line_total(Decimal("1"),Decimal("0.005")),Decimal("0.01"))
+        s,supplier,path,payload=self.purchase_fixture()
+        response=self.post(self.base+"receipts/",{**payload,"quantity":"99999999999.501","unit_price":"99999999999.9499"})
+        self.assertEqual(response.status_code,201,response.content)
+        self.assertEqual(response.json()["net_total"],"9999999999945090000000.02")
+
+    def test_purchase_normalized_reference_length_and_storage_kind(self):
+        s,supplier,path,payload=self.purchase_fixture()
+        before=Movement.objects.count()
+        for change in [{"document":"ß"*100},{"line_reference":"ß"*40}]:
+            self.assertEqual(self.post(self.base+"receipts/",{**payload,**change}).status_code,400)
+        self.assertEqual(Movement.objects.count(),before)
+        self.assertEqual(self.post(self.base+"storages/",{**self.payload,"code":"INVALID","kind":[]}).status_code,400)
