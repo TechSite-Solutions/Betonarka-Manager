@@ -230,3 +230,92 @@ class InventoryTests(TestCase):
         c=Client(enforce_csrf_checks=True)
         c.force_login(self.owner)
         self.assertEqual(self.post(url,payload,c).status_code,403)
+
+    def test_pooled_weighted_average_and_immutable_issue_cost(self):
+        from .models import ValuationEvent
+        from .purchases import save_supplier,receive
+        a=self.storage()
+        b=self.storage(code="SECOND")
+        pa=self.base+"storages/"+a["id"]+"/movements/"
+        pb=self.base+"storages/"+b["id"]+"/movements/"
+        self.assertEqual(self.move(pa,"count",0,"40").status_code,201)
+        self.assertEqual(self.move(pb,"count",0,"0").status_code,201)
+        url=self.base+"valuation/"
+        row=self.client.get(url).json()["materials"][0]
+        self.assertEqual(row["quantity"],"40.000")
+        self.assertIsNone(row["value"])
+        cp=url+str(self.product.pk)+"/checkpoint/"
+        payload={"sequence":row["sequence"],"quantity":"40","value":"108000","reason":"Verified synthetic opening"}
+        self.assertEqual(self.post(cp,payload).status_code,201)
+        self.assertEqual(self.post(cp,payload).status_code,400)
+        supplier=save_supplier(self.owner,self.org,self.a.pk,{"name":"Synthetic supplier"})
+        receipt=receive(self.owner,self.org,self.a.pk,{"supplier_id":str(supplier.pk),"storage_id":b["id"],
+            "sequence":1,"document":"DEMO-COST","line_reference":"1","quantity":"20","unit_price":"3000",
+            "request_id":str(uuid4())})
+        row=self.client.get(url).json()["materials"][0]
+        self.assertEqual(row["quantity"],"60.000")
+        self.assertEqual(row["value"],"168000.00")
+        self.assertEqual(row["average"],"2800.0000")
+        r=self.move(pa,"issue",1,"10")
+        self.assertEqual(r.status_code,201,r.content)
+        event=ValuationEvent.objects.get(movement_id=r.json()["id"])
+        self.assertEqual(str(event.issue_cost),"28000.00")
+        row=self.client.get(url).json()["materials"][0]
+        self.assertEqual(row["quantity"],"50.000")
+        self.assertEqual(row["value"],"140000.00")
+        self.assertEqual(row["average"],"2800.0000")
+        self.assertEqual(ValuationEvent.objects.filter(movement=receipt.movement).count(),1)
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                ValuationEvent.objects.filter(pk=event.pk).update(value=1)
+        self.client.force_login(self.worker)
+        self.assertEqual(self.client.get(url).status_code,403)
+        self.assertNotIn("value",self.client.get(self.base+"overview/").json()["materials"][0])
+
+    def test_unknown_valuation_and_empty_pool_recovery(self):
+        from .models import ValuationEvent
+        from .purchases import save_supplier,receive
+        s=self.storage()
+        path=self.base+"storages/"+s["id"]+"/movements/"
+        url=self.base+"valuation/"
+        self.assertIsNone(self.client.get(url).json()["materials"][0]["quantity"])
+        self.assertEqual(self.move(path,"count",0,"0").status_code,201)
+        self.assertEqual(self.client.get(url).json()["materials"][0]["value"],"0.00")
+        supplier=save_supplier(self.owner,self.org,self.a.pk,{"name":"Synthetic supplier"})
+        def purchase(seq,doc):
+            return receive(self.owner,self.org,self.a.pk,{"supplier_id":str(supplier.pk),"storage_id":s["id"],
+                "sequence":seq,"document":doc,"line_reference":"1","quantity":"3","unit_price":"10.125",
+                "request_id":str(uuid4())})
+        purchase(1,"P1")
+        self.assertEqual(self.client.get(url).json()["materials"][0]["value"],"30.38")
+        self.assertEqual(self.move(path,"receipt",2,"2").status_code,201)
+        self.assertIsNone(self.client.get(url).json()["materials"][0]["value"])
+        r=self.move(path,"issue",3,"5")
+        self.assertEqual(r.status_code,201,r.content)
+        self.assertIsNone(ValuationEvent.objects.get(movement_id=r.json()["id"]).issue_cost)
+        self.assertEqual(self.client.get(url).json()["materials"][0]["value"],"0.00")
+        purchase(4,"P2")
+        self.assertEqual(self.client.get(url).json()["materials"][0]["value"],"30.38")
+        self.storage(code="UNKNOWN")
+        self.assertIsNone(self.client.get(url).json()["materials"][0]["value"])
+
+    def test_valuation_checkpoint_scope_and_permissions(self):
+        s=self.storage()
+        path=self.base+"storages/"+s["id"]+"/movements/"
+        self.assertEqual(self.move(path,"count",0,"5").status_code,201)
+        row=self.client.get(self.base+"valuation/").json()["materials"][0]
+        url=self.base+"valuation/"+str(self.product.pk)+"/checkpoint/"
+        payload={"sequence":row["sequence"],"quantity":"5","value":"123.45","reason":"Synthetic evidence"}
+        for change in [{"quantity":"4"},{"value":"-1"},{"sequence":0},{"value":100},{"reason":""}]:
+            self.assertEqual(self.post(url,{**payload,**change}).status_code,400)
+        reader=get_user_model().objects.create_user(username="valuation-reader")
+        add_member(self.owner,self.org,reader,permissions=["inventory.view","inventory.valuation.view"],all_plants=False,plant_ids=[str(self.a.pk)])
+        self.client.force_login(reader)
+        self.assertEqual(self.client.get(self.base+"valuation/").status_code,200)
+        self.assertEqual(self.client.get(self.other_base+"valuation/").status_code,403)
+        self.assertEqual(self.post(url,payload).status_code,403)
+        self.client.force_login(self.foreign)
+        self.assertEqual(self.client.get(self.base+"valuation/").status_code,404)
+        c=Client(enforce_csrf_checks=True)
+        c.force_login(self.owner)
+        self.assertEqual(self.post(url,payload,c).status_code,403)
