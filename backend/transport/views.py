@@ -2,6 +2,8 @@ from datetime import date,timedelta
 from zoneinfo import ZoneInfo
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import IntegrityError
+from django.db.models import Sum
+from decimal import Decimal
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
@@ -66,11 +68,19 @@ def trips(request,organization_id,plant_id):
         if request.method=="POST":
             return JsonResponse(svc.trip_json(svc.create_trip(request.user,org,str(plant_id),body(request)),zone),status=201)
         rows=svc.trip_rows(plant)
+        totals=None
         if request.GET.get("order"):
             order=get_order(request.user,org,uuid_value(request.GET["order"]))
             if order.plant_id!=plant.pk:
                 raise Order.DoesNotExist()
             rows=rows.filter(order=order)
+            booked=rows.filter(cancelled=False).aggregate(total=Sum("quantity_m3"))["total"] or Decimal("0")
+            try:
+                volume=svc.order_volume(order)
+            except ValidationError:
+                volume=None
+            totals={"ordered_m3":str(volume) if volume is not None else None,"booked_m3":str(booked),
+                "remaining_m3":str(volume-booked) if volume is not None else None}
         else:
             try:
                 start=date.fromisoformat(request.GET.get("day",""))
@@ -82,7 +92,7 @@ def trips(request,organization_id,plant_id):
             rows=rows.filter(starts_at__lt=schedule(end.isoformat()+"T00:00",plant),ends_at__gt=schedule(start.isoformat()+"T00:00",plant))
         page=page_number(request)
         records=list(rows[(page-1)*50:page*50+1])
-        return JsonResponse({"trips":[svc.trip_json(t,zone) for t in records[:50]],"page":page,"has_next":len(records)>50})
+        return JsonResponse({"trips":[svc.trip_json(t,zone) for t in records[:50]],"page":page,"has_next":len(records)>50,"totals":totals})
     except (PermissionDenied,ValidationError,IntegrityError,Order.DoesNotExist,Resource.DoesNotExist) as exc:
         return failure(exc)
 
