@@ -12,7 +12,7 @@ const units:Record<string,string>={m3:"m³",t:"t",kg:"kg",ks:"ks",hod:"hod",km:"
 const sources:Record<string,string>={base:"Základní ceník",individual:"Individuální cena",unavailable:"Nedostupné",unpriced:"Bez ceny"};
 const money=(price:string|null,unit:string)=>price===null?"Nenastavena":price.replace(".",",")+" Kč / "+(units[unit]??unit);
 
-function PriceEditor({url,unit,canWrite,individual,request}:{url:string;unit:string;canWrite:boolean;individual:boolean;request:Request}){
+function PriceEditor({url,unit,canWrite,individual,request,refreshKey=0,onSaved}:{url:string;unit:string;canWrite:boolean;individual:boolean;request:Request;refreshKey?:number;onSaved?:()=>void}){
   const [result,setResult]=useState<PricePage|null>(null);
   const [page,setPage]=useState(1);
   const [revision,setRevision]=useState(0);
@@ -25,10 +25,10 @@ function PriceEditor({url,unit,canWrite,individual,request}:{url:string;unit:str
     request<PricePage>(url+"?page="+page).then(v=>{if(!cancelled)setResult(v);})
       .catch(e=>{if(!cancelled){setResult(null);setDraft(null);setError(e instanceof Error?e.message:"Cenu nelze načíst.");}});
     return()=>{cancelled=true;};
-  },[url,page,revision]);
+  },[url,page,revision,refreshKey]);
   async function save(e:FormEvent){
     e.preventDefault();if(!draft)return;setBusy(true);setError("");
-    try{await request(url,{version:draft.version,unit_price:draft.withdraw?null:draft.unit_price,reason});setDraft(null);setReason("");setPage(1);setRevision(n=>n+1);}
+    try{await request(url,{version:draft.version,unit_price:draft.withdraw?null:draft.unit_price,reason});setDraft(null);setReason("");setPage(1);setRevision(n=>n+1);onSaved?.();}
     catch(e){setError(e instanceof Error?e.message:"Cenu nelze uložit.");}
     finally{setBusy(false);}
   }
@@ -46,7 +46,7 @@ function PriceEditor({url,unit,canWrite,individual,request}:{url:string;unit:str
     {result&&<><h4>Historie cen</h4>{!result.history.length&&<p>Bez záznamů.</p>}{result.history.map(p=><details key={p.version}><summary>Verze {p.version} · {money(p.unit_price,unit)} · {p.author}</summary><p>{new Date(p.created_at??"").toLocaleString("cs-CZ",{timeZone:"Europe/Prague"})} · {p.reason}</p></details>)}<div className="crm-pages"><button disabled={page<=1||busy} onClick={()=>setPage(n=>n-1)}>Předchozí</button><span>{page}</span><button disabled={!result.has_next||busy} onClick={()=>setPage(n=>n+1)}>Další</button></div></>}
   </section>;
 }
-function IndividualPrices({orgBase,product,canWrite,request}:{orgBase:string;product:Product;canWrite:boolean;request:Request}){
+function IndividualPrices({orgBase,product,canWrite,request,refreshKey}:{orgBase:string;product:Product;canWrite:boolean;request:Request;refreshKey:number}){
   const [query,setQuery]=useState("");
   const [customers,setCustomers]=useState<Customer[]>([]);
   const [selected,setSelected]=useState<Customer|null>(null);
@@ -60,7 +60,7 @@ function IndividualPrices({orgBase,product,canWrite,request}:{orgBase:string;pro
   return <section className="crm-notes"><h4>Cena pro konkrétního zákazníka</h4><label>Vyhledat zákazníka<input type="search" value={query} placeholder="Jméno, IČO, kód…" onChange={e=>{setQuery(e.target.value);setSelected(null);}}/></label>
     {error&&<p role="alert">{error}</p>}
     {query.trim()&&!selected&&customers.map(c=><button key={c.id} className="crm-person" onClick={()=>setSelected(c)}>{c.name} · {c.code}</button>)}
-    {selected&&<><p><strong>{selected.name}</strong> · {selected.code}</p><PriceEditor key={product.id+selected.id} url={orgBase+"products/"+product.id+"/prices/"+selected.id+"/"} unit={product.unit} canWrite={canWrite&&product.active} individual={true} request={request}/></>}
+    {selected&&<><p><strong>{selected.name}</strong> · {selected.code}</p><PriceEditor key={product.id+selected.id} url={orgBase+"products/"+product.id+"/prices/"+selected.id+"/"} unit={product.unit} canWrite={canWrite&&product.active} individual={true} request={request} refreshKey={refreshKey}/></>}
   </section>;
 }
 export function Catalog({organization,permissions,modules,request}:{organization:string;permissions:string[];modules:string[];request:Request}){
@@ -76,6 +76,7 @@ export function Catalog({organization,permissions,modules,request}:{organization
   const [rows,setRows]=useState<ProductPage|null>(null);
   const [selected,setSelected]=useState("");
   const [detail,setDetail]=useState<Product|null>(null);
+  const [basePriceRevision,setBasePriceRevision]=useState(0);
   const [draft,setDraft]=useState<Product|null>(null);
   const [reason,setReason]=useState("");
   const [revision,setRevision]=useState(0);
@@ -116,8 +117,8 @@ export function Catalog({organization,permissions,modules,request}:{organization
         {draft.id&&<><label className="crm-inline"><input type="checkbox" checked={draft.active} onChange={e=>setDraft({...draft,active:e.target.checked})}/> Aktivní produkt</label><label>Důvod změny<input required maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label></>}
         <div><button disabled={busy}>Uložit</button> <button type="button" disabled={busy} onClick={()=>setDraft(null)}>Zrušit</button></div>
       </form>:detail&&detail.id===selected?<><header className="crm-header"><div><h3>{detail.name}</h3><p>{detail.sku} · {categories[detail.category]} · {units[detail.unit]}</p><small>{detail.active?"Aktivní":"Archivováno"}</small></div>{write&&<button onClick={()=>{setDraft({...detail});setReason("");}}>Upravit</button>}</header>
-        {priceRead?<PriceEditor key={detail.id} url={base+detail.id+"/prices/"} unit={detail.unit} canWrite={priceWrite&&detail.active} individual={false} request={request}/>:<p>Ceník není dostupný nebo nemáte oprávnění.</p>}
-        {individual&&<IndividualPrices key={detail.id} orgBase={orgBase} product={detail} canWrite={priceWrite&&permissions.includes("crm.terms.write")} request={request}/>}
+        {priceRead?<PriceEditor key={detail.id} url={base+detail.id+"/prices/"} unit={detail.unit} canWrite={priceWrite&&detail.active} individual={false} request={request} onSaved={()=>setBasePriceRevision(n=>n+1)}/>:<p>Ceník není dostupný nebo nemáte oprávnění.</p>}
+        {individual&&<IndividualPrices key={detail.id} orgBase={orgBase} product={detail} canWrite={priceWrite&&permissions.includes("crm.terms.write")} request={request} refreshKey={basePriceRevision}/>}
         <small>Všechny ceny jsou v Kč bez DPH za měrnou jednotku. Zatím nejde o kalkulaci objednávky.</small>
       </>:<p>Vyberte produkt.</p>}
     </article></div>
