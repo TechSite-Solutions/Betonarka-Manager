@@ -1,0 +1,109 @@
+"""Purchase receipts: measured stock plus net CZK purchase price, not accounting."""
+import hashlib
+import json
+import re
+from decimal import Decimal,ROUND_HALF_UP
+from uuid import uuid5
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from core.models import Organization
+from core.services import require_plant_access,_audit
+from catalog.calculation import uuid_value
+from crm.services import text_field
+from .services import authorize,get_storage,number,post_movement
+from .models import Supplier,PurchaseReceipt,Movement
+
+def supplier_json(s):
+    return {"id":str(s.pk),"name":s.name,"ico":s.ico,"contact":s.contact,"active":s.active,"version":s.version}
+
+def supplier_fields(data):
+    ico=text_field(data,"ico",8)
+    if ico and not re.fullmatch(r"[0-9]{8}",ico):
+        raise ValidationError("IČO musí mít osm číslic.")
+    return {"name":text_field(data,"name",200,True),"ico":ico,"contact":text_field(data,"contact",250)}
+
+@transaction.atomic
+def save_supplier(actor,org,plant_id,data,supplier_id=None):
+    org=Organization.objects.select_for_update().get(pk=org.pk)
+    authorize(actor,org,"inventory.purchase.manage")
+    plant=require_plant_access(actor,org,plant_id)
+    values=supplier_fields(data)
+    if supplier_id is None:
+        s=Supplier(plant=plant,**values)
+        action="inventory.supplier_created"
+        reason=""
+    else:
+        s=Supplier.objects.filter(plant=plant,pk=supplier_id).first()
+        if s is None:
+            raise Supplier.DoesNotExist()
+        if type(data.get("version")) is not int or data["version"]!=s.version or type(data.get("active")) is not bool:
+            raise ValidationError("Dodavatel byl změněn nebo stav není platný.")
+        reason=text_field(data,"reason",500,True)
+        for k,v in values.items():
+            setattr(s,k,v)
+        s.active=data["active"]
+        s.version+=1
+        action="inventory.supplier_changed"
+    s.full_clean()
+    s.save()
+    _audit(org,actor,action,s,after={"plant_id":str(plant.pk),"version":s.version,"active":s.active},reason=reason)
+    return s
+
+def receipt_rows(plant):
+    return PurchaseReceipt.objects.filter(supplier__plant=plant,movement__storage__plant=plant).select_related("movement__storage__product","supplier","author")
+
+def receipt_json(r):
+    m=r.movement
+    p=m.storage.product
+    return {"id":str(r.pk),"supplier":r.supplier_snapshot,"supplier_id":str(r.supplier_id),
+        "document":r.document,"line_reference":r.line_reference,"product_id":str(p.pk),
+        "product_name":p.name,"sku":p.sku,"unit":p.unit,"storage_code":m.storage.code,
+        "quantity":format(m.delta,".3f"),"unit_price":format(r.unit_price,".4f"),
+        "net_total":format(r.net_total,".2f"),"movement_id":str(m.pk),"created_at":r.created_at.isoformat(),
+        "author":r.author.username,"currency":"CZK","tax_basis":"net"}
+
+@transaction.atomic
+def receive(actor,org,plant_id,data):
+    org=Organization.objects.select_for_update().get(pk=org.pk)
+    authorize(actor,org,"inventory.purchase.manage")
+    authorize(actor,org,"inventory.move")
+    plant=require_plant_access(actor,org,plant_id)
+    sid=uuid_value(data.get("supplier_id"))
+    s=Supplier.objects.filter(plant=plant,pk=sid).first()
+    if s is None:
+        raise Supplier.DoesNotExist()
+    storage=get_storage(plant,uuid_value(data.get("storage_id")))
+    document=text_field(data,"document",100,True).upper()
+    line=text_field(data,"line_reference",40,True).upper()
+    request_id=uuid_value(data.get("request_id"))
+    seq=data.get("sequence")
+    if type(seq) is not int or seq<0:
+        raise ValidationError("Neplatná verze zásoby.")
+    qty=number(data.get("quantity"))
+    price=data.get("unit_price")
+    if not isinstance(price,str) or not re.fullmatch(r"[0-9]{1,11}(?:\.[0-9]{1,4})?",price):
+        raise ValidationError("Neplatná nákupní cena bez DPH.")
+    price=Decimal(price)
+    total=(qty*price).quantize(Decimal(".01"),rounding=ROUND_HALF_UP)
+    if total>=Decimal("10000000000000000000000"):
+        raise ValidationError("Cena překračuje povolený rozsah.")
+    fingerprint=hashlib.sha256(json.dumps([str(storage.pk),document,line,seq,format(qty,".3f"),format(price,".4f")],ensure_ascii=False).encode()).hexdigest()
+    existing=receipt_rows(plant).filter(supplier=s,request_id=request_id).first()
+    if existing:
+        if existing.author_id!=actor.pk or existing.fingerprint!=fingerprint:
+            raise ValidationError("Identifikátor požadavku byl již použit.")
+        return existing
+    if not s.active or not storage.product.active:
+        raise ValidationError("Dodavatel nebo materiál není aktivní.")
+    if PurchaseReceipt.objects.filter(supplier=s,document=document,line_reference=line).exists():
+        raise ValidationError("Tato položka dokladu již byla přijata.")
+    movement_id=uuid5(request_id,str(s.pk))
+    if Movement.objects.filter(storage=storage,request_id=movement_id).exists():
+        raise ValidationError("Identifikátor skladového pohybu je již použit.")
+    m=post_movement(actor,org,plant.pk,storage.pk,{"kind":"receipt","quantity":format(qty,".3f"),
+        "sequence":seq,"request_id":str(movement_id),"reason":"Nákupní příjem"})
+    r=PurchaseReceipt.objects.create(supplier=s,movement=m,document=document,line_reference=line,
+        unit_price=price,net_total=total,supplier_snapshot={"name":s.name,"ico":s.ico},
+        fingerprint=fingerprint,request_id=request_id,author=actor)
+    _audit(org,actor,"inventory.purchase_received",r,after={"movement_id":str(m.pk),"plant_id":str(plant.pk)})
+    return receipt_rows(plant).get(pk=r.pk)
