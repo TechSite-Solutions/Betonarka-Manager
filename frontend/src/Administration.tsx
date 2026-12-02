@@ -7,11 +7,11 @@ type Module = { key: string; enabled: boolean; requires: string[] };
 type Event = { id: number; actor: string; action: string; object_type: string; object_id: string; before: object; after: object; reason: string; created_at: string };
 type Audit = { events: Event[]; page: number; has_next: boolean };
 type Request = <T>(url: string, data?: object) => Promise<T>;
-const labels: Record<string,string> = {"plants.manage":"Správa betonáren","members.manage":"Správa členů","modules.manage":"Správa modulů","audit.view":"Zobrazení auditu","crm.view":"Čtení zákazníků","crm.write":"Úprava zákazníků","crm.notes":"Interní poznámky zákazníků","crm.terms.view":"Čtení obchodních podmínek","crm.terms.write":"Úprava obchodních podmínek","catalog.view":"Čtení produktů","catalog.write":"Správa produktů","pricing.view":"Čtení cen","pricing.write":"Úprava cen","pricing.calculate":"Kalkulace objednávek","pricing.override":"Ruční úprava kalkulace"};
+const labels: Record<string,string> = {"plants.manage":"Správa betonáren","members.manage":"Správa členů","modules.manage":"Správa modulů","audit.view":"Zobrazení auditu","crm.view":"Čtení zákazníků","crm.write":"Úprava zákazníků","crm.notes":"Interní poznámky zákazníků","crm.terms.view":"Čtení obchodních podmínek","crm.terms.write":"Úprava obchodních podmínek","catalog.view":"Čtení produktů","catalog.write":"Správa produktů","pricing.view":"Čtení cen","pricing.write":"Úprava cen","pricing.calculate":"Kalkulace objednávek","pricing.override":"Ruční úprava kalkulace","orders.view":"Čtení objednávek","orders.write":"Úprava objednávek","orders.plan":"Interní plánování objednávek"};
 const roles: Record<string,string> = {owner:"Majitel",deputy:"Zástupce",staff:"Zaměstnanec"};
 const modules: Record<string,string> = {crm:"Zákazníci",catalog:"Produkty",pricing:"Ceníky",orders:"Objednávky",dispatch:"Dispečink",transport:"Doprava",production:"Výroba",inventory:"Sklad",invoicing:"Fakturace",payments:"Platby",documents:"Dokumenty",shop:"E-shop",analytics:"Analytika",integrations:"Integrace",employees:"Zaměstnanci"};
-function Permissions({value,onChange}:{value:string[],onChange:(v:string[])=>void}) {
-  return <fieldset><legend>Oprávnění</legend>{Object.entries(labels).map(([p,label])=><label key={p} style={{display:"block"}}><input type="checkbox" checked={value.includes(p)} onChange={e=>onChange(e.target.checked?[...value,p]:value.filter(x=>x!==p))}/>{label}</label>)}</fieldset>;
+function Permissions({value,onChange,allPlants=true}:{value:string[],onChange:(v:string[])=>void,allPlants?:boolean}) {
+  return <fieldset><legend>Oprávnění</legend>{Object.entries(labels).filter(([p])=>allPlants||p.startsWith("orders.")).map(([p,label])=><label key={p} style={{display:"block"}}><input type="checkbox" checked={value.includes(p)} onChange={e=>onChange(e.target.checked?[...value,p]:value.filter(x=>x!==p))}/>{label}</label>)}</fieldset>;
 }
 function PlantScope({plants,all,ids,allowAll,onChange}:{plants:Plant[],all:boolean,ids:string[],allowAll:boolean,onChange:(all:boolean,ids:string[])=>void}) {
   return <fieldset><legend>Přístup k betonárnám</legend>{allowAll&&<label><input type="checkbox" checked={all} onChange={e=>onChange(e.target.checked,[])}/> Všechny betonárny</label>}{!all&&plants.map(p=><label key={p.id} style={{display:"block"}}><input type="checkbox" checked={ids.includes(p.id)} onChange={e=>onChange(false,e.target.checked?[...ids,p.id]:ids.filter(x=>x!==p.id))}/>{p.name}</label>)}{!all&&!ids.length&&<p>Bez přístupu k betonárnám.</p>}</fieldset>;
@@ -78,7 +78,7 @@ export function Administration({id,allowed,owner,plants,request,onChanged}:{id:s
         <h4>Upravit: {edit.username}</h4>
         <label>Role <select value={edit.role} onChange={e=>setEdit({...edit,role:e.target.value})}><option value="staff">Zaměstnanec</option><option value="deputy">Zástupce</option></select></label>
         <label><input type="checkbox" checked={edit.active} onChange={e=>setEdit({...edit,active:e.target.checked})}/> Aktivní členství</label>
-        {edit.all_plants&&<Permissions value={edit.permissions} onChange={v=>setEdit({...edit,permissions:v})}/>}
+        <Permissions allPlants={edit.all_plants} value={edit.permissions} onChange={v=>setEdit({...edit,permissions:v})}/>
         <label>Důvod změny <input required maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label>
         <button disabled={busy}>Uložit</button> <button type="button" onClick={()=>setEdit(null)}>Zrušit</button>
       </form>}
@@ -92,14 +92,14 @@ export function Administration({id,allowed,owner,plants,request,onChanged}:{id:s
       <form onSubmit={submit} style={{display:"grid",gap:8,maxWidth:420}}>
         <h4>Pozvat zaměstnance</h4>
         <label>Uživatelské jméno <input value={username} required maxLength={150} onChange={e=>setUsername(e.target.value)}/></label>
-        {owner&&<><label>Role <select value={role} onChange={e=>setRole(e.target.value)}><option value="staff">Zaměstnanec</option><option value="deputy">Zástupce</option></select></label>{allPlants&&<Permissions value={grants} onChange={setGrants}/>}</>}
-        <PlantScope plants={plants} all={owner&&allPlants} ids={plantIds} allowAll={owner} onChange={(all,ids)=>{setAllPlants(all);setPlantIds(ids);if(!all)setGrants([]);}}/>
+        {owner&&<><label>Role <select value={role} onChange={e=>setRole(e.target.value)}><option value="staff">Zaměstnanec</option><option value="deputy">Zástupce</option></select></label><Permissions allPlants={allPlants} value={grants} onChange={setGrants}/></>}
+        <PlantScope plants={plants} all={owner&&allPlants} ids={plantIds} allowAll={owner} onChange={(all,ids)=>{setAllPlants(all);setPlantIds(ids);if(!all)setGrants(g=>g.filter(p=>p.startsWith("orders.")));}}/>
         <button disabled={busy}>Vytvořit pozvánku</button>
       </form>
       {token&&<div role="status"><p>Jednorázový kód (platnost 24 hodin). Předejte jej osobně ověřenému zaměstnanci. Znovu se nezobrazí.</p><input readOnly value={token} aria-label="Kód pozvánky" style={{width:"100%"}}/><button onClick={()=>setToken("")}>Skrýt kód</button></div>}
       <h4>Pozvánky</h4>{invitations.map(i=><div key={i.id}>{i.username} · {roles[i.role]} · {i.consumed?"Přijata":i.revoked?"Zrušena":new Date(i.expires_at).getTime()<=Date.now()?"Vypršela":"Čeká na přijetí"} {(!i.consumed&&!i.revoked)&&<button disabled={busy} onClick={()=>void mutate("invitations/"+i.id+"/revoke/",{})}>Zrušit</button>}</div>)}
     </section>}
-    {can("modules.manage")&&<section><h3>Správa modulů</h3><p>CRM, produkty a ceníky jsou dostupné ve vývojové verzi; ostatní moduly jsou zatím pouze konfigurace.</p>
+    {can("modules.manage")&&<section><h3>Správa modulů</h3><p>CRM, produkty, ceníky a interní objednávky jsou dostupné ve vývojové verzi; ostatní moduly jsou zatím pouze konfigurace.</p>
       <label>Důvod změny <input value={moduleReason} maxLength={500} onChange={e=>setModuleReason(e.target.value)}/></label>
       {moduleStates.map(m=><div key={m.key} style={{padding:"8px 0",borderBottom:"1px solid #ddd"}}><strong>{modules[m.key]??m.key}</strong> · {m.enabled?"Zapnuto":"Vypnuto"}{" "}<button disabled={busy||!moduleReason.trim()} onClick={()=>void mutate("modules/",{key:m.key,enabled:!m.enabled,reason:moduleReason},()=>setModuleReason(""))}>{m.enabled?"Vypnout":"Zapnout"}</button>{m.requires.length>0&&<small style={{display:"block"}}>Vyžaduje: {m.requires.map(k=>modules[k]??k).join(", ")}</small>}</div>)}
     </section>}
