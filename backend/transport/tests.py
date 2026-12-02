@@ -138,7 +138,7 @@ class TransportTests(TestCase):
         from zoneinfo import ZoneInfo
         from unittest.mock import patch
         now=datetime.fromisoformat(when).replace(tzinfo=ZoneInfo("Europe/Prague"))
-        with patch("transport.execution.timezone.now",return_value=now):
+        with patch("transport.execution.execution_now",return_value=now):
             return self.post(self.base+"trips/"+trip["id"]+"/execute/",{
                 "version":trip["version"],"action":action,"reason":"Synthetic operation",**values})
 
