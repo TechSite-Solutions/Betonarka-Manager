@@ -8,7 +8,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 from .models import Invitation, Membership, Organization
-from .services import PERMISSIONS, _audit, create_staff_account, is_owner, require, validate_plant_scope
+from .services import PERMISSIONS, PLANT_PERMISSIONS, _audit, create_staff_account, is_owner, require, validate_plant_scope
 
 def digest(token):
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
@@ -25,7 +25,7 @@ def issue(actor, org, username, role, permissions, *, all_plants=None, plant_ids
     org = Organization.objects.select_for_update().get(pk=org.pk)
     validate_grant(actor, org, role, permissions)
     if all_plants is None:
-        all_plants = bool(permissions)
+        all_plants = bool(set(permissions) - PLANT_PERMISSIONS)
     if all_plants and not is_owner(actor, org):
         raise PermissionDenied("Přístup ke všem betonárnám uděluje majitel.")
     plant_ids = validate_plant_scope(org, all_plants, plant_ids, permissions)
