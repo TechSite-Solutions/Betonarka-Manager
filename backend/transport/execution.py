@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
+from django.utils.timezone import now as execution_now
 from core.models import Organization
 from core.services import require, require_plant_access, _audit
 from catalog.calculation import uuid_value
@@ -83,7 +84,7 @@ def execute(actor,org,plant_id,trip_id,data):
     reason=text_field(data,"reason",500,True)
     action=data.get("action")
     current=stage(t)
-    now=timezone.now()
+    now=execution_now()
     before=execution_state(t)
     if action=="depart" and current=="reserved":
         if not t.starts_at<=now<t.ends_at:
