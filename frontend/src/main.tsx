@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { Administration } from "./Administration";
+import { AccountSecurity } from "./AccountSecurity";
 
 type Organization = { id: string; name: string; role: string; permissions: string[] };
 type Session = { authenticated: boolean; username?: string; organizations?: Organization[] };
@@ -30,6 +31,7 @@ function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [loginCode,setLoginCode]=useState("");
   const [inviteMode, setInviteMode] = useState(false);
   const [inviteToken, setInviteToken] = useState("");
   const [invitePassword, setInvitePassword] = useState("");
@@ -60,10 +62,10 @@ function App() {
     event.preventDefault();
     setBusy(true); setError("");
     try {
-      await request("/api/v1/session/login/", { username, password });
-      setPassword("");
+      await request("/api/v1/session/login/", { username, password, code:loginCode });
+      setPassword("");setLoginCode("");
       await refresh();
-    } catch { setError("Přihlášení se nezdařilo. Ověřte údaje a připojení."); }
+    } catch(e) { setError(e instanceof Error?e.message:"Přihlášení se nezdařilo."); }
     finally { setBusy(false); }
   }
   async function acceptInvitation(event: FormEvent) {
@@ -106,11 +108,13 @@ function App() {
         <h2>Přihlášení</h2>
         <label>Uživatelské jméno<input style={{display:"block", width:"100%"}} autoComplete="username" value={username} required onChange={e => setUsername(e.target.value)}/></label>
         <label>Heslo<input style={{display:"block", width:"100%"}} type="password" autoComplete="current-password" value={password} required onChange={e => setPassword(e.target.value)}/></label>
+        <label>Ověřovací nebo záložní kód (pokud je aktivní)<input autoComplete="one-time-code" value={loginCode} maxLength={128} onChange={e=>setLoginCode(e.target.value)}/></label>
         <button disabled={busy}>Přihlásit se</button>
         <button type="button" disabled={busy} onClick={()=>{setInviteMode(true);setError("");setNotice("");setPassword("");}}>Mám pozvánku</button>
       </form> : <>
         <p>Přihlášený uživatel: <strong>{session.username}</strong></p>
         <button disabled={busy} onClick={signOut}>Odhlásit se</button>
+        <AccountSecurity request={request}/>
         <h2>Moje organizace</h2>
         {session.organizations?.length ? <label>Organizace <select value={selected} onChange={e => setSelected(e.target.value)}>
           {session.organizations.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
