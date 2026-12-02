@@ -72,3 +72,12 @@ class BatchInput(models.Model):
     movement=models.OneToOneField("inventory.Movement",on_delete=models.PROTECT,related_name="production_input")
     class Meta:
         ordering=["id"]
+
+class BatchVoid(models.Model):
+    """Immutable cancellation of a mistakenly recorded, non-existent batch."""
+    id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    batch=models.OneToOneField(ProductionBatch,on_delete=models.PROTECT,related_name="void_record")
+    expected_version=models.PositiveIntegerField()
+    reason=models.CharField(max_length=500)
+    author=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    created_at=models.DateTimeField(auto_now_add=True)
