@@ -90,7 +90,8 @@ def checkpoint(actor,org,plant_id,product_id,data):
         raise ValidationError("Ocenění nebo zásoba se změnily. Obnovte údaje.")
     if current is None or current<=ZERO:
         raise ValidationError("Nejprve ověřte kladnou zásobu všech míst.")
-    if number(data.get("quantity"))!=current:
+    quantity=data.get("quantity")
+    if not isinstance(quantity,str) or not re.fullmatch(r"[0-9]{1,21}(?:\.[0-9]{1,3})?",quantity) or Decimal(quantity)!=current:
         raise ValidationError("Množství zásoby se změnilo. Obnovte údaje.")
     if serialize(previous,current)["complete"]:
         raise ValidationError("Zásoba již má platné ocenění. Přecenění není povoleno.")
