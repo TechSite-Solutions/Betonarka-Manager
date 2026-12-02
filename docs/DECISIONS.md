@@ -1,0 +1,21 @@
+# Decision register
+
+2026-12-02 reconstruction. User constraints are distinguished from engineering decisions recorded in current architecture. Update IDs with date, rationale, alternatives and impact when changed.
+
+| ID | Kind | Decision / rationale |
+|---|---|---|
+| D-01 | User constraint | Preserve gh-pages manager demo; ERP in feature/erp-foundation; do not change main/demo as part of ERP work. |
+| D-02 | User constraint | Czech UI; weekly planner and explicit edit/quick scheduling workflow. |
+| D-03 | User constraint | One logical warehouse per plant with internal places, not several independent warehouses. |
+| D-04 | Design | Modular Django monolith, PostgreSQL 17, React/TypeScript/Vite, Docker; shared DB and service-layer writes. Avoid distributed complexity for now. |
+| D-05 | Design | Tenant/plant isolation server-side, explicit permissions, owner/deputy non-escalation, auditable reason and optimistic versions; UTC persisted, Prague display. |
+| D-06 | Design | Exact Decimal quantities/money, immutable historical price and recipe revisions, idempotent writes and explicit unknown. |
+| D-07 | Design | Stock ledger; planning reservations distinct from physical movements; measured batch linked to movements; no duplicate source posting. |
+| D-08 | Design | Moving weighted average per plant/SKU across internal locations for internal management only; historical issue costs immutable, unknown values propagate; no statutory claim. |
+| D-09 | Design | Batch void limited to erroneous nonphysical latest eligible batch; no destructive historical rewrite, real waste separate. |
+| D-10 | Design | External integration read-only/staged for ZEMAN; Mapy transient preview optional; no automatic customer promise or equipment control. |
+| D-11 | User constraint / design | Dispatcher confirms customer requests before booking; per-user rights, reviewable history, later evaluation. |
+| D-12 | Release gate | No new module or merge/deploy until exact current ERP validation is observed; no real data in public repo. |
+| D-13 | Documentation proposal | Repository is canonical handover; numbered requirements, task IDs and test evidence maintained each session. Roadmap ordering after 4K is engineering proposal, not fixed deadline or signed specification. |
+
+Unresolved: accounting method approval, return/waste policies, portal identity, production security and recovery, employee metrics, vendor access, hosting, brand. See REQUIREMENTS. Do not invent business decisions.

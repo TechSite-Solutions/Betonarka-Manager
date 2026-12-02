@@ -1,0 +1,34 @@
+# Independent development roadmap
+
+No deadlines or percentage invented. Status: IMPLEMENTED = code exists; VERIFIED = observed specified test evidence at recorded SHA, not production acceptance; BLOCKED = required gate not observed; PLANNED = not accepted. Read PROJECT_STATUS first. Existing historical phase labels retained; new task IDs below organize future work without claiming prior approval of exact sequencing.
+
+| Task | Status | Scope and acceptance gate | Dependencies |
+|---|---|---|---|
+| F-00 | IMPLEMENTED | Phase 0 isolated scaffold and modular design | — |
+| F-01 | IMPLEMENTED | Phase 1A–E accounts, invitations, scope, audit, MFA; tenant denial tests; recovery still pending | F-00 |
+| F-02 | IMPLEMENTED | Phase 2A–D CRM, terms, catalog, snapshots, calculation; pricing precision tests | F-01 |
+| F-03 | IMPLEMENTED | Phase 3A–E orders, dispatch, trips, confirmation, route preview | F-02 |
+| F-04 | IMPLEMENTED | Phase 4A–G stock, recipes, reservations, actual batches, one warehouse, purchases, estimate | F-03 |
+| F-05 | IMPLEMENTED | Phase 4H–J inventory valuation, actual material costs and narrow batch void | F-04 |
+| V-4K | BLOCKED | Phase 4K.2 exact-head backend tests + migration drift + frontend build + Compose config and isolated execution; review since 4G, record SHA/results, fix regressions | F-05 |
+| I-01 | PLANNED | Design then implement physical waste/yield loss, returns, partial job closure; distinguish nonphysical void, document reasons, balance quantities/reservations, no duplicate consumption; regression tests | V-4K |
+| I-02 | PLANNED | Purchase returns/corrections and reconciliation across later movements; accountant-reviewed cost policy, immutable compensating events, unknown cost behavior; prevent duplicate document lines | I-01 |
+| I-03 | PLANNED | Full measured production cost model and order reconciliation; labor, energy, fuel, transport, freight/rebates, overhead, avoid double-counting; compare planned/actual with completeness flags | I-02 |
+| O-01 | PLANNED | Complete ERP planner parity: notes/tasks, read-only/edit, quick rescheduling, address/contact corrections, settings prefill, print; safe legacy JSON import preview/dedup/rollback | V-4K |
+| O-02 | PLANNED | Dispatcher workflow, grade-specific allocations, partial deliveries/corrections, resource timelines/capacity and route-time validation; browser/concurrent sessions | O-01, I-01 |
+| F-10 | PLANNED | Quotes and delivery/confirmation documents, versioned snapshots, numbering and PDF/print, explicit issuance gates | I-03, O-02 |
+| F-11 | PLANNED | Czech invoices/corrections, VAT and rounding golden fixtures, payments/debt, exports; accountant sign-off before statutory use | F-10, approved accounting inputs |
+| C-01 | PLANNED | Customer portal registration, verified company linking/code, discounts and own-data isolation; email/recovery/rate limits | O-02, security policy |
+| C-02 | PLANNED | E-shop request, dispatcher review/quote, confirmation and booking; test duplicate requests and rejection | C-01, F-10 |
+| A-01 | PLANNED | Dashboard planned/actual progress, stock/capacity, margin/coverage, operational graphs; reconcile to authoritative records | I-03, O-02 |
+| A-02 | PLANNED | Customer and dispatcher ratings, history, admin notes, transparent review/correction and privacy safeguards; no automatic sanctions | A-01, approved metric policy |
+| X-01 | PLANNED | ZEMAN/FLOWii discovery and read-only import adapters; authorized schemas, staging, dedup and reconciliation; monthly aggregates not delivery evidence; optional ARES/bank/email adapters | V-4K, approved access; posting after I-02 |
+| S-01 | PLANNED | Password recovery/email, privileged MFA policy, session and audit retention/export, least-privilege DB, security review, privacy controls | V-4K |
+| S-02 | PLANNED | Browser E2E, concurrency/load, backup/restore drills, staging deployment and operational runbook; no public dev server | O-02, S-01, applicable modules |
+| P-01 | PLANNED | Owner-authorized private pilot with accepted scope, training, data migration and verified rollback; no auto-deploy | S-02, sign-offs for enabled modules |
+
+## Execution order
+First V-4K. Next I-01, I-02, I-03; prioritize O-01/O-02 alongside them only as explicit bounded tasks. Then financial documents, portal, analytics, integrations and security/staging gates as dependencies permit. Security and integration discovery may be advanced only with explicit scope after validation; release gates remain mandatory. No unrequested parallel refactor.
+
+## Definition of done per task
+Requirements traced; review current code; backend and Czech UI where applicable; permissions and negative tests; Decimal/version/idempotency/audit/data invariants; migration + rollback/backups; exact-SHA test evidence; docs update; known limitations and next task. Production acceptance is separate. Change status only with evidence, never based solely on code presence.

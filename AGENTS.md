@@ -12,3 +12,6 @@ Read docs/ERP-ARCHITECTURE.md before changing ERP code. Keep scope explicit; do 
 - Require explicit approvals for orders and privileged operations. E-shop requests are not confirmed production orders. Respect privacy and customer/employee access isolation.
 - Add tests for new behavior including negative access, concurrency/idempotency and tenant boundaries as relevant. Keep migrations, documentation and rollback instructions consistent.
 - Never claim tests passed without observed results. Report changed files, commands, results, limitations and next phase. Do not merge a failing or unreviewed PR.
+
+## Mandatory autonomous handover
+Read [docs/HANDOVER.md](docs/HANDOVER.md), [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md), [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md), [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/TESTING.md](docs/TESTING.md) before choosing work. Verify current branch/SHA and exact-head test evidence. Follow the first unfinished gate. Never depend on prior chat. Update checkpoint, roadmap, test evidence and change/development log at every completed or blocked task; update requirements, decisions and source indexes if relevant. Distinguish implemented, observed verified and planned. Current gate V-4K blocks new modules until validation is observed. Preserve main and gh-pages; no merge or deploy without explicit approval.

@@ -1,0 +1,15 @@
+# Database source index
+
+Actual model class names verified at source baseline 751b3702a6232c261f451d36684e75fcb750d99e. This is a navigational index, not an exhaustive field-level schema or migration guarantee. Django models and migrations are authoritative; regenerate/check diagram on model changes. PostgreSQL 17 development; never expose or commit data.
+
+| Domain / source | Actual models | Logical relationships |
+|---|---|---|
+| [core](../backend/core/models.py) | User, Organization, Plant, Membership, Grant, ModuleState, AuditEvent, Invitation, PlantAccess, AuthThrottle, MFADevice | Organization owns plants and memberships; membership scopes grants and plant access; user account separate from business owner; audit append-only guard. |
+| [crm](../backend/crm/models.py) | Customer, Contact, Site, InternalNote, CommercialTerms | Customer contacts/sites/notes and commercial terms within tenant. |
+| [catalog](../backend/catalog/models.py) | Product, PriceRevision, Calculation | Stable SKU/unit; base/customer price revision; saved calculation snapshots. |
+| [orders](../backend/orders/models.py) | Order | Saved calculation linked one-to-one; organization/plant delivery and confirmation metadata. |
+| [transport](../backend/transport/models.py) | Resource, Trip | Plant mixer/driver/pump; order trips and actual execution. |
+| [inventory](../backend/inventory/models.py) | Storage, Movement, Supplier, PurchaseReceipt, ValuationEvent | One logical warehouse per plant, internal storage places; immutable movement, linked purchase receipt; valuation per plant/SKU. |
+| [production](../backend/production/models.py) | RecipeRevision, ProductionJob, MaterialReservation, ProductionBatch, BatchInput, BatchVoid | Job links order and recipe; reservations planned; batch input links actual movements; narrow void compensates. |
+
+Read each app migrations directory for constraints/triggers and dependencies. Current migrations through core 0004, crm 0002, catalog 0002, orders 0002, transport 0002, inventory 0003, production 0004. See ERP-DEVELOPMENT for historical migration caveats (Phase 0 user model incompatible with direct unreviewed upgrade). Always migrate a disposable database first; preserve existing volumes; no destructive reset. No current production schema or real data.

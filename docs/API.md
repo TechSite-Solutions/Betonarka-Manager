@@ -1,0 +1,69 @@
+# API route index
+
+Source: [backend/config/urls.py](../backend/config/urls.py), baseline 751b3702a6232c261f451d36684e75fcb750d99e. Generated route inventory; not OpenAPI or complete request/response contract. Inspect each handler and tests for HTTP method, payload, error, permission, scope and CSRF before integration. Session-authenticated default deny; health and explicit authentication endpoints are exceptions as defined in source. No external public API implied.
+
+| Route | Handler |
+|---|---|
+| `api/v1/health/` | `health` |
+| `api/v1/session/` | `views.session` |
+| `api/v1/session/login/` | `views.sign_in` |
+| `api/v1/session/logout/` | `views.sign_out` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/` | `views.organization_detail` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/members/` | `admin_views.members` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/members/&lt;int:member_id&gt;/` | `admin_views.member_change` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/members/&lt;int:member_id&gt;/scope/` | `admin_views.member_scope` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/plants/` | `admin_views.plants` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/modules/` | `admin_views.modules` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/audit/` | `admin_views.audit` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/invitations/` | `invitation_views.manage` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/invitations/&lt;uuid:invitation_id&gt;/revoke/` | `invitation_views.revoke` |
+| `api/v1/invitations/accept/` | `invitation_views.accept` |
+| `api/v1/account/security/` | `account_views.status` |
+| `api/v1/account/password/` | `account_views.change_password` |
+| `api/v1/account/mfa/begin/` | `account_views.begin` |
+| `api/v1/account/mfa/confirm/` | `account_views.confirm` |
+| `api/v1/account/mfa/disable/` | `account_views.disable` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/customers/` | `crm_views.customers` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/customers/&lt;uuid:customer_id&gt;/` | `crm_views.detail` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/customers/&lt;uuid:customer_id&gt;/notes/` | `crm_views.notes` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/customers/&lt;uuid:customer_id&gt;/terms/` | `commercial.terms` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/customers/&lt;uuid:customer_id&gt;/&lt;str:kind&gt;/` | `crm_views.child` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/products/` | `catalog_views.products` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/products/&lt;uuid:product_id&gt;/` | `catalog_views.product` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/products/&lt;uuid:product_id&gt;/prices/` | `catalog_views.prices` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/products/&lt;uuid:product_id&gt;/prices/&lt;uuid:customer_id&gt;/` | `catalog_views.prices` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/calculations/` | `calculation.calculations` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/calculations/&lt;uuid:calculation_id&gt;/` | `calculation.calculation_detail` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/dispatch/week/` | `dispatch_calendar.calendar` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/orders/` | `order_views.orders` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/orders/&lt;uuid:order_id&gt;/confirmation/` | `transport_views.confirmation` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/orders/&lt;uuid:order_id&gt;/` | `order_views.order` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/transport/&lt;uuid:plant_id&gt;/route-preview/` | `routing.route_preview` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/transport/&lt;uuid:plant_id&gt;/resources/` | `transport_views.resources` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/transport/&lt;uuid:plant_id&gt;/resources/&lt;uuid:resource_id&gt;/` | `transport_views.resource` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/transport/&lt;uuid:plant_id&gt;/trips/` | `transport_views.trips` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/transport/&lt;uuid:plant_id&gt;/trips/&lt;uuid:trip_id&gt;/execute/` | `transport_views.execute` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/transport/&lt;uuid:plant_id&gt;/trips/&lt;uuid:trip_id&gt;/cancel/` | `transport_views.cancel` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/inventory/&lt;uuid:plant_id&gt;/overview/` | `inventory_views.overview` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/inventory/&lt;uuid:plant_id&gt;/products/` | `inventory_views.products` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/inventory/&lt;uuid:plant_id&gt;/storages/` | `inventory_views.storages` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/inventory/&lt;uuid:plant_id&gt;/storages/&lt;uuid:storage_id&gt;/movements/` | `inventory_views.movements` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/production/&lt;uuid:plant_id&gt;/products/` | `production_views.products` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/production/&lt;uuid:plant_id&gt;/recipes/&lt;uuid:product_id&gt;/` | `production_views.recipes` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/production/&lt;uuid:plant_id&gt;/demand/` | `production_views.demand` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/production/&lt;uuid:plant_id&gt;/availability/` | `job_views.availability` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/production/&lt;uuid:plant_id&gt;/jobs/` | `job_views.jobs` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/production/&lt;uuid:plant_id&gt;/jobs/options/&lt;uuid:order_id&gt;/` | `job_views.options` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/production/&lt;uuid:plant_id&gt;/jobs/&lt;uuid:job_id&gt;/cancel/` | `job_views.cancel` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/production/&lt;uuid:plant_id&gt;/jobs/&lt;uuid:job_id&gt;/batches/` | `job_views.batches` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/production/&lt;uuid:plant_id&gt;/jobs/&lt;uuid:job_id&gt;/batch-options/` | `job_views.batch_options` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/inventory/&lt;uuid:plant_id&gt;/suppliers/` | `purchase_views.suppliers` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/inventory/&lt;uuid:plant_id&gt;/suppliers/&lt;uuid:supplier_id&gt;/` | `purchase_views.supplier` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/inventory/&lt;uuid:plant_id&gt;/receipts/` | `purchase_views.receipts` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/production/&lt;uuid:plant_id&gt;/costs/&lt;uuid:product_id&gt;/` | `production_views.cost_estimate` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/inventory/&lt;uuid:plant_id&gt;/valuation/` | `valuation_views.overview` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/inventory/&lt;uuid:plant_id&gt;/valuation/&lt;uuid:product_id&gt;/checkpoint/` | `valuation_views.checkpoint` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/production/&lt;uuid:plant_id&gt;/orders/&lt;uuid:order_id&gt;/actual-costs/` | `job_views.actual_costs` |
+| `api/v1/organizations/&lt;uuid:organization_id&gt;/production/&lt;uuid:plant_id&gt;/jobs/&lt;uuid:job_id&gt;/batches/&lt;uuid:batch_id&gt;/void/` | `job_views.void_batch` |
+
+Update this index when routes change; expand tested contracts before public/private external integrations. Financial data has separate permissions; do not bypass by using unscoped queries.
