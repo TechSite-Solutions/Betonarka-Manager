@@ -543,3 +543,68 @@ class TransportTests(TestCase):
         set_module(self.owner,self.org,"transport",False,"Synthetic module disabled")
         self.assertEqual(self.client.get(self.base+"resource-schedule/",{"day":"2027-01-05"}).status_code,403)
 
+    def test_grade_review_preserves_snapshot_and_unattributed_volumes(self):
+        self.client.force_login(self.owner)
+        customer=self.orders[0].calculation.customer
+        other=create_product(self.owner,self.org,{"sku":"DEMO-C30","name":"Synthetic C30","category":"concrete","unit":"m3"})
+        service=create_product(self.owner,self.org,{"sku":"DEMO-PUMP","name":"Synthetic pump","category":"pump","unit":"hod"})
+        for p in (other,service):
+            revise_price(self.owner,self.org,p.pk,None,{"version":0,"unit_price":"1000","reason":"Synthetic price"})
+        first_id=self.orders[0].calculation.snapshot["lines"][0]["product_id"]
+        data={"customer_id":str(customer.pk),"lines":[{"product_id":first_id,"quantity":"6"},
+            {"product_id":str(other.pk),"quantity":"10"},{"product_id":str(service.pk),"quantity":"2"}],"mode":"default"}
+        preview=process(self.owner,self.org,data)
+        calc=process(self.owner,self.org,{**data,"action":"save","fingerprint":preview["fingerprint"],"request_id":str(uuid4())})
+        order=create_order(self.owner,self.org,{"calculation_id":calc["id"],"plant_id":str(self.a.pk),
+            "scheduled_local":"2027-01-05T08:00","address":"Synthetic private grade address"})
+        order=change_order(self.owner,self.org,order.pk,{"version":1,"status":"planned","reason":"Synthetic plan"})
+        trip=self.book({**self.payload(qty="8"),"order_id":str(order.pk),"order_version":order.version})
+        # Change catalog display metadata after the immutable calculation was saved.
+        type(other).objects.filter(pk=other.pk).update(name="Renamed synthetic C30")
+        before=(Trip.objects.count(),AuditEvent.objects.count())
+        response=self.client.get(self.base+"grade-review/",{"order":str(order.pk)})
+        self.assertEqual(response.status_code,200,response.content)
+        result=response.json()
+        self.assertTrue(result["classification_complete"])
+        self.assertFalse(result["grade_allocation_supported"])
+        grades={g["sku"]:g for g in result["grades"]}
+        self.assertEqual(set(grades),{"DEMO-C25","DEMO-C30"})
+        self.assertEqual(grades["DEMO-C25"]["ordered_m3"],"6.000")
+        self.assertEqual(grades["DEMO-C30"]["ordered_m3"],"10.000")
+        self.assertEqual(grades["DEMO-C30"]["name"],"Synthetic C30")
+        for g in grades.values():
+            self.assertIsNone(g["allocated_m3"])
+            self.assertIsNone(g["delivered_m3"])
+            self.assertIsNone(g["remaining_m3"])
+        self.assertEqual(result["unattributed"]["booked_m3"],"8.000")
+        self.assertEqual(result["unattributed"]["trip_count"],1)
+        self.assertNotContains(response,"Synthetic private grade address")
+        self.assertNotContains(response,"unit_price")
+        self.assertIn("no-store",response["Cache-Control"])
+        self.assertEqual((Trip.objects.count(),AuditEvent.objects.count()),before)
+        self.assertEqual(self.post(self.base+"trips/"+trip["id"]+"/cancel/",{"version":trip["version"],"reason":"Synthetic release"}).status_code,200)
+        result=self.client.get(self.base+"grade-review/",{"order":str(order.pk)}).json()
+        self.assertEqual(result["unattributed"]["booked_m3"],"0.000")
+        self.assertEqual(result["unattributed"]["trip_count"],0)
+
+    def test_grade_review_scope_and_bounded_result(self):
+        from unittest.mock import patch
+        self.client.force_login(self.staff)
+        self.book()
+        order=str(self.orders[0].pk)
+        url=self.base+"grade-review/"
+        self.assertEqual(self.client.get(url,{"order":order}).status_code,200)
+        self.assertEqual(self.client.get(url,{"order":str(self.orders[2].pk)}).status_code,404)
+        self.assertEqual(self.client.get(self.other_base+"grade-review/",{"order":order}).status_code,403)
+        self.assertEqual(self.client.get(url,{"order":"bad"}).status_code,400)
+        self.assertEqual(self.post(url,{"order":order}).status_code,405)
+        with patch("transport.grade_review.MAX_TRIPS",0):
+            self.assertEqual(self.client.get(url,{"order":order}).status_code,400)
+        self.client.force_login(self.reader)
+        self.assertEqual(self.client.get(url,{"order":order}).status_code,200)
+        self.client.force_login(self.outside)
+        self.assertEqual(self.client.get(url,{"order":order}).status_code,404)
+        self.client.force_login(self.owner)
+        set_module(self.owner,self.org,"transport",False,"Synthetic disable")
+        self.assertEqual(self.client.get(url,{"order":order}).status_code,403)
+

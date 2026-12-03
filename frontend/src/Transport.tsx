@@ -2,6 +2,7 @@ import {useEffect,useState,type FormEvent} from "react";
 import "./customers.css";
 import {RoutePreview} from "./RoutePreview";
 import {ResourceSchedule} from "./ResourceSchedule";
+import {GradeReview} from "./GradeReview";
 type Request=<T>(url:string,data?:object)=>Promise<T>;
 type Plant={id:string;name:string;timezone?:string};
 type Resource={id:string;kind:string;code:string;name:string;capacity_m3:string|null;boom_m:string|null;active:boolean;version:number};
@@ -92,7 +93,7 @@ function PlantTransport({organization,plant,permissions,request}:{organization:s
       <p>Vyberte objednávku pro rozdělení objemu na jízdy.</p>
       {orders?.orders.map(o=><button type="button" key={o.id} disabled={busy||!!returnDraft} className={"crm-person"+(selected?.id===o.id?" selected":"")} onClick={()=>select(o)}>{o.scheduled_local.replace("T"," ")} · {o.customer_name}</button>)}
       <div className="crm-pages"><button disabled={busy||!!returnDraft||orderPage<=1} onClick={()=>setOrderPage(n=>n-1)}>Předchozí</button><span>{orderPage}</span><button disabled={busy||!!returnDraft||!orders?.has_next} onClick={()=>setOrderPage(n=>n+1)}>Další</button></div>
-      {selected&&<><h4>{selected.customer_name}</h4>{trips?.totals&&<p>Objednáno: {fmt(trips.totals.ordered_m3)} · Rezervováno před vypravením: {fmt(trips.totals.reserved_m3)} · Na cestě: {fmt(trips.totals.in_transit_m3)} · Dodáno: {fmt(trips.totals.delivered_m3)} · Zbývá rozdělit: {fmt(trips.totals.remaining_m3)} · Zbývá dodat: {fmt(trips.totals.undelivered_m3)}</p>}
+      {selected&&<><h4>{selected.customer_name}</h4><GradeReview key={selected.id} url={url+"grade-review/"} orderId={selected.id} revision={revision} request={request}/>{trips?.totals&&<p>Objednáno: {fmt(trips.totals.ordered_m3)} · Rezervováno před vypravením: {fmt(trips.totals.reserved_m3)} · Na cestě: {fmt(trips.totals.in_transit_m3)} · Dodáno: {fmt(trips.totals.delivered_m3)} · Zbývá rozdělit: {fmt(trips.totals.remaining_m3)} · Zbývá dodat: {fmt(trips.totals.undelivered_m3)}</p>}
       <p>{selected.confirmed_at?"Potvrzení zákazníkem zaznamenáno":"Čeká na potvrzení zákazníkem"}</p>
       {trips?.totals?.underallocated&&<p role="alert">Potvrzená objednávka nemá celý objem rozdělen do jízd.</p>}
       {canConfirm&&!confirmation&&<button disabled={busy||!!returnDraft||(!selected.confirmed_at&&(!trips?.totals||Number(trips.totals.ordered_m3)<=0||trips.totals.remaining_m3===null||Number(trips.totals.remaining_m3)!==0))} onClick={()=>{setConfirmation(true);setConfirmReason("");}}>{selected.confirmed_at?"Odvolat potvrzení":"Zaznamenat potvrzení zákazníkem"}</button>}
