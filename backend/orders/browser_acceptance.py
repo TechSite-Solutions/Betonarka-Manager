@@ -207,16 +207,30 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 # Forward the request to the real server, assert committed response,
                 # then lose ONLY the browser delivery. Retry the untouched form.
                 intercepted = []
+                pending = []
                 def lose_response(route):
                     if route.request.method!="POST" or route.request.post_data_json.get("action")!="save":
                         route.continue_()
                         return
-                    response = route.fetch()
-                    intercepted.append((response.status, response.json(), route.request.post_data_json))
-                    route.abort("connectionreset")
+                    pending.append(route)
                 page.route(self.base+"legacy-draft/",lose_response)
-                save.click()
+                save.scroll_into_view_if_needed()
+                bounds=save.bounding_box()
+                self.assertIsNotNone(bounds)
+                page.mouse.dblclick(bounds["x"]+bounds["width"]/2,bounds["y"]+bounds["height"]/2,delay=30)
+                expect(save).to_be_disabled()
+                expect(transfer.get_by_label("Ověřená adresa dodání")).to_be_disabled()
+                expect(source_select).to_be_disabled()
+                self.assertEqual(len(pending),1)
+                self.assertEqual(self.counts(),(1,0,0,0,0,0,0,0))
+                # Deliver the held request to Django, then discard only the committed response.
+                route=pending[0]
+                response=route.fetch()
+                intercepted.append((response.status,response.json(),route.request.post_data_json))
+                route.abort("connectionreset")
                 expect(transfer.get_by_role("alert")).to_be_visible()
+                self.assertEqual(len(pending),1)
+                print("B10: physical double-click sends one request; controls disabled while busy",flush=True)
                 expect(save).to_be_enabled()
                 self.assertEqual(len(intercepted),1)
                 status, result, payload = intercepted[0]
@@ -297,7 +311,37 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 self.assertEqual(page.request.post(self.base+"legacy-draft/",data=new_preview,headers=headers).status,400)
                 self.assertEqual(self.counts(),(1,1,1,1,0,0,0,0))
                 self.assertEqual(self.audit_count("order.legacy_draft_created"),1)
-                print("B12/B14: cancellation, duplicate rejection and final DB counts checked", flush=True)
+                # Another backup of the same stable identity, with a different
+                # term so the ordinary same-time candidate check does not mask it.
+                page.reload()
+                open_backup.click()
+                different_backup={**backup,"orders":[{**row,"time":"09:30"}]}
+                orders.locator('input[type="file"]').set_input_files({
+                    "name":"synthetic-after-cancellation.json","mimeType":"application/json",
+                    "buffer":json.dumps(different_backup).encode(),
+                })
+                first.get_by_role("button",name="Prověřit přiřazení").click()
+                mapping.locator(":scope > form").get_by_role("combobox").select_option(value=str(self.plant.pk))
+                mapping.get_by_label("Vyhledat zákazníka").fill("Synthetic browser customer")
+                mapping.get_by_role("button",name="Hledat zákazníka").click()
+                mapping.get_by_role("button",name="Synthetic browser customer",exact=False).click()
+                mapping.get_by_label("Vyhledat beton").fill("BROWSER-C25")
+                mapping.get_by_role("button",name="Hledat beton").click()
+                mapping.get_by_role("button",name="BROWSER-C25 · Synthetic browser concrete").click()
+                mapping.get_by_role("checkbox",name="Potvrzuji pouze kontrolu",exact=False).check()
+                mapping.get_by_role("button",name="Prověřit cenu a možné duplicity").click()
+                source_select.select_option(value=source["namespace"])
+                transfer.get_by_label("Ověřená adresa dodání").fill("Synthetic reviewed address")
+                transfer.get_by_label("Důvod převodu",exact=False).fill("Synthetic second backup review")
+                transfer.get_by_role("checkbox",name="Ověřil/a jsem stabilní zdroj",exact=False).check()
+                with page.expect_response(lambda r:r.url==self.base+"legacy-draft/" and r.request.method=="POST") as blocked:
+                    transfer.get_by_role("button",name="Připravit náhled převodu").click()
+                self.assertEqual(blocked.value.status,400)
+                expect(transfer.locator(":scope > [role=alert]")).to_contain_text("již byl převeden")
+                expect(save).to_have_count(0)
+                self.assertEqual(self.counts(),(1,1,1,1,0,0,0,0))
+                self.assertEqual(self.audit_count("order.legacy_draft_created"),1)
+                print("B12/B14: cancellation, distinct-backup UI rejection and final DB counts checked",flush=True)
             finally:
                 browser.close()
 
@@ -440,13 +484,22 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
         outsider = user_model.objects.create_user(username="synthetic-outsider",password=self.password)
         foreign_org = create_organization(outsider,"Synthetic foreign organization")
         foreign_plant = create_plant(outsider,foreign_org,"Synthetic foreign plant")
+        other_plant=create_plant(self.owner,self.org,"Synthetic restricted plant")
+        scoped_reader=user_model.objects.create_user(username="synthetic-scoped-reader",password=self.password)
+        add_member(self.owner,self.org,scoped_reader,permissions=["orders.view"],
+            all_plants=False,plant_ids=[str(other_plant.pk)])
+        service=create_product(self.owner,self.org,{"sku":"BROWSER-PUMP","name":"Synthetic pump service",
+            "category":"pump","unit":"hod"})
         restricted = user_model.objects.create_user(username="synthetic-no-import",password=self.password)
         add_member(self.owner,self.org,restricted,permissions=[p for p in permissions if p!="orders.legacy_import"],all_plants=True)
         row = {"id":"synthetic-price-row", "customer":"Synthetic legacy customer",
                "concrete":"C25/30","date":"2028-02-29","time":"08:30",
                "quantity":2.5,"status":"new","pumpType":"none","fraction":""}
         backup = {"version":3,"orders":[row,{**row,"id":"synthetic-pump","customer":"Synthetic pump row","time":"10:30","pumpType":"small"},
-                  {**row,"id":"synthetic-invalid","customer":"Synthetic invalid row","time":"11:30","quantity":0}],
+                  {**row,"id":"synthetic-invalid","customer":"Synthetic invalid row","time":"11:30","quantity":0},
+                  {**row,"id":"synthetic-history","customer":"Synthetic historical row","time":"12:30","status":"done"},
+                  {**row,"id":"synthetic-notes","customer":"Synthetic notes row","time":"13:30","notes":"Synthetic old notes"},
+                  {**row,"id":"synthetic-fraction","customer":"Synthetic fraction row","time":"14:30","fraction":"0/4"}],
                   "tasks":[],"goals":[],"notes":[],"dailyNotes":{},"weeklyNotes":{},"weeklyChecklist":{}}
         source_url = self.base+"legacy-sources/"
         draft_url = self.base+"legacy-draft/"
@@ -480,7 +533,9 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 def review(customer,idx):
                     orders.get_by_role("row").filter(has_text=customer).get_by_role("button",name="Prověřit přiřazení").click()
                     mapping=orders.get_by_role("heading",name=f"Ruční přiřazení řádku {idx}",exact=True).locator("xpath=..")
+                    expect(mapping.get_by_role("button",name="Prověřit cenu a možné duplicity")).to_be_disabled()
                     mapping.locator(":scope > form").get_by_role("combobox").select_option(value=str(self.plant.pk))
+                    expect(mapping.get_by_role("button",name="Prověřit cenu a možné duplicity")).to_be_disabled()
                     mapping.get_by_label("Vyhledat zákazníka").fill("Synthetic browser customer")
                     mapping.get_by_role("button",name="Hledat zákazníka").click()
                     mapping.get_by_role("button",name="Synthetic browser customer",exact=False).click()
@@ -495,6 +550,10 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 pump_mapping=review("Synthetic pump row",2)
                 expect(transfer_heading).to_have_count(0)
                 pump_mapping.get_by_role("button",name="Zavřít přiřazení").click()
+                for customer,index in [("Synthetic historical row",4),("Synthetic notes row",5),("Synthetic fraction row",6)]:
+                    warning_mapping=review(customer,index)
+                    expect(transfer_heading).to_have_count(0)
+                    warning_mapping.get_by_role("button",name="Zavřít přiřazení").click()
                 review("Synthetic legacy customer",1)
                 transfer=transfer_heading.locator("xpath=..")
                 picker=transfer.get_by_role("heading",name="Zdroj původního plánovače").locator("xpath=..")
@@ -516,6 +575,11 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 payload=preview.value.request.post_data_json
                 expect(save).to_be_visible()
                 self.assertEqual(page.request.post(draft_url,data={**payload,"plant_id":str(foreign_plant.pk)},headers=headers(page)).status,403)
+                for delta in [{"product_id":str(service.pk)},{"quantity":"0"},{"customer_id":str(uuid4())},{"legacy_status":"done"}]:
+                    response=page.request.post(draft_url,data={**payload,**delta},headers=headers(page))
+                    self.assertIn(response.status,(400,404))
+                self.assertEqual(self.counts(),(1,0,0,0,0,0,0,0))
+                print("B13: incomplete mapping, historical warnings and invalid direct payload blocked",flush=True)
                 outside=login(outsider)
                 self.assertEqual(outside.request.get(source_url).status,404)
                 self.assertEqual(outside.request.post(draft_url,data=payload,headers=headers(outside)).status,404)
@@ -588,7 +652,16 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 self.assertEqual(self.counts(),(1,1,1,0,0,0,0,0))
                 self.assertEqual(self.db_read(lambda:AuditEvent.objects.count()),before_audits)
                 self.assertEqual(self.audit_count("order.legacy_draft_created"),0)
-                self.assertEqual(page.request.get(self.base+competing_id+"/").status,200)
+                detail_url=self.base+competing_id+"/"
+                self.assertEqual(page.request.get(detail_url).status,200)
+                outside=login(outsider)
+                self.assertEqual(outside.request.get(detail_url).status,404)
+                outside.close()
+                limited=login(scoped_reader)
+                self.assertEqual(limited.request.get(detail_url).status,404)
+                limited.close()
+                self.assertEqual(self.db_read(lambda:AuditEvent.objects.count()),before_audits)
+                print("B06: cross-tenant and plant-scoped order detail denied",flush=True)
                 print("B08: changed contact and concurrent same-time order rejected without partial writes",flush=True)
             finally:
                 browser.close()
