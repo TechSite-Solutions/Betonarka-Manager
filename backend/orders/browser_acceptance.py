@@ -1034,9 +1034,18 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 form.get_by_role("combobox").nth(1).select_option(value=str(mixer.pk))
                 form.get_by_role("combobox").nth(2).select_option(value=str(driver.pk))
                 panel=transport.get_by_role("heading",name="Objednané druhy betonu",exact=True).locator("xpath=..")
+                suggest=form.get_by_role("button",name="Doplnit množství podle kapacity")
+                amount=form.get_by_label("Množství betonu (m³)")
                 def book(product,qty,start,end,status):
                     grade.select_option(value=str(product.pk))
-                    form.get_by_label("Množství betonu (m³)").fill(qty)
+                    if status==201:
+                        expect(suggest).to_be_enabled()
+                        previous=self.counts()
+                        suggest.click()
+                        expect(amount).to_have_value(qty)
+                        self.assertEqual(self.counts(),previous)
+                    else:
+                        amount.fill(qty)
                     form.get_by_label("Začátek rezervace").fill(day+"T"+start)
                     form.get_by_label("Konec rezervace").fill(day+"T"+end)
                     with page.expect_response(lambda r:r.url==url and r.request.method=="POST") as response:

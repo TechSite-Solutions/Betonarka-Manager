@@ -3,12 +3,12 @@ type Request=<T>(url:string,data?:object)=>Promise<T>;
 type Grade={product_id:string;sku:string;name:string;ordered_m3:string;allocated_m3:string|null;delivered_m3:string|null;remaining_m3:string|null};
 export type GradeResult={order_id:string;order_version:number;classification_complete:boolean;grade_allocation_supported:boolean;grades:Grade[];unattributed:{trip_count:number;booked_m3:string;reserved_m3:string;loaded_m3:string;in_transit_m3:string;delivered_m3:string}};
 const fmt=(v:string|null)=>v===null?"Neznámé":Number(v).toLocaleString("cs-CZ",{maximumFractionDigits:3})+" m³";
-export function GradeReview({url,orderId,revision,request,onResult}:{url:string;orderId:string;revision:number;request:Request;onResult:(data:GradeResult)=>void}){
+export function GradeReview({url,orderId,revision,request,onResult}:{url:string;orderId:string;revision:number;request:Request;onResult:(data:GradeResult,revision:number)=>void}){
   const [result,setResult]=useState<{data:GradeResult;revision:number}|null>(null);
   const [error,setError]=useState("");
   useEffect(()=>{
     let active=true;setResult(null);setError("");
-    request<GradeResult>(url+"?"+new URLSearchParams({order:orderId})).then(data=>{if(active){setResult({data,revision});onResult(data);}}).catch(e=>{if(active)setError(e instanceof Error?e.message:"Přehled druhů betonu nelze načíst.");});
+    request<GradeResult>(url+"?"+new URLSearchParams({order:orderId})).then(data=>{if(active){setResult({data,revision});onResult(data,revision);}}).catch(e=>{if(active)setError(e instanceof Error?e.message:"Přehled druhů betonu nelze načíst.");});
     return()=>{active=false;};
   },[url,orderId,revision]);
   const current=result?.data.order_id===orderId&&result.revision===revision?result.data:null;

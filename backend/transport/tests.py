@@ -624,6 +624,15 @@ class TransportTests(TestCase):
         base={**self.payload(qty="6"),"order_id":str(order.pk),"order_version":order.version}
         for delta in ({},{"product_id":str(uuid4())},{"product_id":first,"quantity_m3":"7"},{"product_id":first,"order_version":999}):
             self.assertEqual(self.post(self.base+"trips/",{**base,**delta}).status_code,400)
+        from catalog.models import Product
+        foreign=Product.objects.create(organization=self.other,sku="FOREIGN-C",name="Synthetic foreign grade",category="concrete",unit="m3")
+        service=create_product(self.owner,self.org,{"sku":"CAP-PUMP","name":"Synthetic service","category":"pump","unit":"hod"})
+        for product in (foreign,service):
+            self.assertEqual(self.post(self.base+"trips/",{**base,"product_id":str(product.pk)}).status_code,400)
+        self.client.force_login(self.reader)
+        self.assertEqual(self.post(self.base+"trips/",{**base,"product_id":first}).status_code,403)
+        self.client.force_login(self.owner)
+        self.assertEqual(Trip.objects.filter(order=order).count(),0)
         t=self.book({**base,"product_id":first})
         self.assertEqual(t["planned_grade"]["product_id"],first)
         later={**base,"starts_local":"2027-01-05T10:00","ends_local":"2027-01-05T12:00","quantity_m3":"8"}
@@ -642,6 +651,26 @@ class TransportTests(TestCase):
         self.assertEqual(review["unattributed"]["trip_count"],0)
         self.assertEqual(self.post(confirm,{"version":order.version,"confirmed":True,"reason":"Synthetic confirmation"}).status_code,200)
         self.assertTrue(AuditEvent.objects.filter(action="transport.trip_created",object_id=first_trip["id"],after__planned_product_id=first).exists())
+        from production.models import ProductionJob,MaterialReservation
+        from inventory.models import Movement
+        counts=lambda:(ProductionJob.objects.count(),MaterialReservation.objects.count(),Movement.objects.count())
+        operational=counts()
+        departure=self.execute(first_trip,"depart","2027-01-05T08:30",loaded_m3="5")
+        self.assertEqual(departure.status_code,200,departure.content)
+        delivered=self.execute(departure.json(),"deliver","2027-01-05T09:00",delivered_m3="4")
+        self.assertEqual(delivered.status_code,200,delivered.content)
+        returned=self.execute(delivered.json(),"return","2027-01-05T09:30")
+        self.assertEqual(returned.status_code,200,returned.content)
+        review=self.client.get(self.base+"grade-review/",{"order":str(order.pk)}).json()
+        by_id={g["product_id"]:g for g in review["grades"]}
+        self.assertEqual(by_id[first]["remaining_m3"],"2.000")
+        self.assertEqual(by_id[first]["delivered_m3"],"4.000")
+        self.assertEqual(by_id[str(other.pk)]["remaining_m3"],"0.000")
+        order.refresh_from_db()
+        repair={**base,"order_version":order.version,"quantity_m3":"2","starts_local":"2027-01-05T14:00","ends_local":"2027-01-05T16:00"}
+        self.assertEqual(self.post(self.base+"trips/",{**repair,"product_id":str(other.pk)}).status_code,400)
+        self.book({**repair,"product_id":first})
+        self.assertEqual(counts(),operational)
 
     def test_single_grade_old_payload_assigns_new_trip_only(self):
         self.client.force_login(self.owner)
