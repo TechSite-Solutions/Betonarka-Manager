@@ -382,3 +382,124 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
             finally:
                 browser.close()
 
+    def test_importer_permissions_and_stale_price(self):
+        from .legacy_sources import register as register_source
+        from core.services import add_member
+        source, _ = register_source(self.owner,self.org,{
+            "label":"Synthetic permission source", "reason":"Synthetic fixture",
+            "existing_namespace":None,"request_id":str(uuid4()),"confirm_identity":True,
+        })
+        user_model = get_user_model()
+        importer = user_model.objects.create_user(username="synthetic-importer",password=self.password)
+        permissions = ["orders.view","orders.write","orders.legacy_import","crm.view",
+                       "crm.terms.view","catalog.view","pricing.view","pricing.calculate"]
+        add_member(self.owner,self.org,importer,permissions=permissions,all_plants=True)
+        outsider = user_model.objects.create_user(username="synthetic-outsider",password=self.password)
+        foreign_org = create_organization(outsider,"Synthetic foreign organization")
+        foreign_plant = create_plant(outsider,foreign_org,"Synthetic foreign plant")
+        restricted = user_model.objects.create_user(username="synthetic-no-import",password=self.password)
+        add_member(self.owner,self.org,restricted,permissions=[p for p in permissions if p!="orders.legacy_import"],all_plants=True)
+        row = {"id":"synthetic-price-row", "customer":"Synthetic legacy customer",
+               "concrete":"C25/30","date":"2028-02-29","time":"08:30",
+               "quantity":2.5,"status":"new","pumpType":"none","fraction":""}
+        backup = {"version":3,"orders":[row,{**row,"id":"synthetic-pump","customer":"Synthetic pump row","time":"10:30","pumpType":"small"},
+                  {**row,"id":"synthetic-invalid","customer":"Synthetic invalid row","time":"11:30","quantity":0}],
+                  "tasks":[],"goals":[],"notes":[],"dailyNotes":{},"weeklyNotes":{},"weeklyChecklist":{}}
+        source_url = self.base+"legacy-sources/"
+        draft_url = self.base+"legacy-draft/"
+        registration={"label":"Synthetic forbidden source","reason":"Synthetic denial",
+                      "existing_namespace":None,"request_id":str(uuid4()),"confirm_identity":True}
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            try:
+                def login(user):
+                    p = browser.new_page()
+                    p.set_default_timeout(15000)
+                    p.goto(self.ui)
+                    p.get_by_label("Uživatelské jméno").fill(user.username)
+                    p.get_by_label("Heslo",exact=True).fill(self.password)
+                    with p.expect_response(lambda r:r.url.endswith("/session/login/") and r.request.method=="POST") as response:
+                        p.get_by_role("button",name="Přihlásit se",exact=True).click()
+                    self.assertEqual(response.value.status,200)
+                    return p
+                def headers(p):
+                    csrf=next(c["value"] for c in p.context.cookies() if c["name"]=="csrftoken")
+                    return {"X-CSRFToken":csrf,"Origin":self.ui}
+                page = login(importer)
+                orders = page.locator("section.crm").filter(has=page.get_by_role("heading",name="Objednávky",exact=True))
+                orders.get_by_role("button",name="Zkontrolovat zálohu starého plánovače").click()
+                orders.locator('input[type="file"]').set_input_files({
+                    "name":"synthetic-permissions.json","mimeType":"application/json","buffer":json.dumps(backup).encode(),
+                })
+                invalid=orders.get_by_role("row").filter(has_text="Synthetic invalid row")
+                expect(invalid).to_be_visible()
+                expect(invalid.get_by_role("button",name="Prověřit přiřazení")).to_have_count(0)
+                def review(customer,idx):
+                    orders.get_by_role("row").filter(has_text=customer).get_by_role("button",name="Prověřit přiřazení").click()
+                    mapping=orders.get_by_role("heading",name=f"Ruční přiřazení řádku {idx}",exact=True).locator("xpath=..")
+                    mapping.locator(":scope > form").get_by_role("combobox").select_option(value=str(self.plant.pk))
+                    mapping.get_by_label("Vyhledat zákazníka").fill("Synthetic browser customer")
+                    mapping.get_by_role("button",name="Hledat zákazníka").click()
+                    mapping.get_by_role("button",name="Synthetic browser customer",exact=False).click()
+                    mapping.get_by_label("Vyhledat beton").fill("BROWSER-C25")
+                    mapping.get_by_role("button",name="Hledat beton").click()
+                    mapping.get_by_role("button",name="BROWSER-C25 · Synthetic browser concrete").click()
+                    mapping.get_by_role("checkbox",name="Potvrzuji pouze kontrolu",exact=False).check()
+                    mapping.get_by_role("button",name="Prověřit cenu a možné duplicity").click()
+                    expect(mapping.get_by_role("heading",name="Výsledek kontroly")).to_be_visible()
+                    return mapping
+                transfer_heading=orders.get_by_role("heading",name="Převod jediného řádku do rozpracované objednávky")
+                pump_mapping=review("Synthetic pump row",2)
+                expect(transfer_heading).to_have_count(0)
+                pump_mapping.get_by_role("button",name="Zavřít přiřazení").click()
+                review("Synthetic legacy customer",1)
+                transfer=transfer_heading.locator("xpath=..")
+                picker=transfer.get_by_role("heading",name="Zdroj původního plánovače").locator("xpath=..")
+                select=picker.get_by_role("combobox")
+                expect(select).to_be_enabled()
+                expect(picker.get_by_role("button",name="Registrovat jiný původní plánovač")).to_have_count(0)
+                expect(picker.get_by_role("button",name="Prověřit a registrovat tento zdroj")).to_have_count(0)
+                self.assertEqual(page.request.post(source_url,data=registration,headers=headers(page)).status,403)
+                select.select_option(value=source["namespace"])
+                transfer.get_by_label("Ověřená adresa dodání").fill("Synthetic reviewed address")
+                transfer.get_by_label("Důvod převodu",exact=False).fill("Synthetic stale price review")
+                transfer.get_by_role("checkbox",name="Ověřil/a jsem stabilní zdroj",exact=False).check()
+                prepare=transfer.get_by_role("button",name="Připravit náhled převodu")
+                save=transfer.get_by_role("button",name="Potvrdit vytvoření rozpracované objednávky")
+                with page.expect_response(lambda r:r.url==draft_url and r.request.method=="POST") as preview:
+                    prepare.click()
+                self.assertEqual(preview.value.status,200)
+                self.assertEqual(preview.value.json()["current_net_total"],"7500.00")
+                payload=preview.value.request.post_data_json
+                expect(save).to_be_visible()
+                self.assertEqual(page.request.post(draft_url,data={**payload,"plant_id":str(foreign_plant.pk)},headers=headers(page)).status,403)
+                outside=login(outsider)
+                self.assertEqual(outside.request.get(source_url).status,404)
+                self.assertEqual(outside.request.post(draft_url,data=payload,headers=headers(outside)).status,404)
+                outside.close()
+                denied=login(restricted)
+                self.assertEqual(denied.request.post(draft_url,data=payload,headers=headers(denied)).status,403)
+                self.assertEqual(denied.request.get(source_url).status,403)
+                denied.close()
+                self.assertEqual(self.counts(),(1,0,0,0,0,0,0,0))
+                print("B06 subset/B13 subset: role, foreign plant and tenant denial; pump and invalid row blocked",flush=True)
+                # Change the real catalog price while the browser still holds the old fingerprint.
+                self.db_read(lambda: revise_price(self.owner,self.org,self.product.pk,None,
+                    {"version":1,"unit_price":"4000","reason":"Synthetic concurrent price revision"}))
+                with page.expect_response(lambda r:r.url==draft_url and r.request.method=="POST") as rejected:
+                    save.click()
+                self.assertEqual(rejected.value.status,400)
+                expect(transfer.locator(":scope > [role=alert]")).to_contain_text("Vytvořte nový náhled")
+                self.assertEqual(self.counts(),(1,0,0,0,0,0,0,0))
+                with page.expect_response(lambda r:r.url==draft_url and r.request.method=="POST") as updated:
+                    prepare.click()
+                self.assertEqual(updated.value.status,200)
+                self.assertEqual(updated.value.json()["current_net_total"],"10000.00")
+                self.assertNotEqual(updated.value.json()["fingerprint"],preview.value.json()["fingerprint"])
+                expect(save).to_be_visible()
+                self.assertEqual(self.counts(),(1,0,0,0,0,0,0,0))
+                self.assertEqual(self.audit_count("order.legacy_draft_created"),0)
+                print("B08 subset: stale price rejected atomically; fresh reviewed price returned",flush=True)
+            finally:
+                browser.close()
+
