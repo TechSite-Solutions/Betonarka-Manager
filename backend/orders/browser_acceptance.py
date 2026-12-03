@@ -930,10 +930,11 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
             "code":"G-M","kind":"mixer","name":"Synthetic grade mixer","capacity_m3":"8"})
         driver=create_resource(self.owner,self.org,str(self.plant.pk),{
             "code":"G-D","kind":"driver","name":"Synthetic grade driver"})
-        create_trip(self.owner,self.org,str(self.plant.pk),{
-            "order_id":str(order.pk),"order_version":order.version,
+        legacy=create_trip(self.owner,self.org,str(self.plant.pk),{
+            "order_id":str(order.pk),"order_version":order.version,"product_id":str(other.pk),
             "mixer_id":str(mixer.pk),"driver_id":str(driver.pk),"pump_id":"",
             "quantity_m3":"8","starts_local":day+"T08:30","ends_local":day+"T10:00"})
+        Trip.objects.filter(pk=legacy.pk).update(planned_product=None)
         type(other).objects.filter(pk=other.pk).update(name="Renamed synthetic grade")
         before=(Trip.objects.count(),Order.objects.count(),Calculation.objects.count(),
                 AuditEvent.objects.count(),ProductionJob.objects.count(),MaterialReservation.objects.count(),Movement.objects.count())
@@ -958,7 +959,7 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 result=select_order(order,self.customer)
                 self.assertEqual(result["unattributed"]["booked_m3"],"8.000")
                 self.assertEqual(result["unattributed"]["trip_count"],1)
-                self.assertFalse(result["grade_allocation_supported"])
+                self.assertTrue(result["grade_allocation_supported"])
                 self.assertNotIn("Synthetic private grade address",json.dumps(result))
                 self.assertNotIn("unit_price",json.dumps(result))
                 for sku,quantity in [("BROWSER-C25","6 m³"),("BROWSER-C30","10 m³")]:
@@ -977,7 +978,7 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 expect(panel.get_by_role("row").filter(has_text="BROWSER-C25")).to_have_count(0)
                 row=panel.get_by_role("row").filter(has_text="BROWSER-C30")
                 expect(row.get_by_role("cell").nth(0)).to_have_text("3,5 m³")
-                expect(row.get_by_role("cell").nth(1)).to_have_text("Neznámé")
+                expect(row.get_by_role("cell").nth(1)).to_have_text("0 m³")
                 expect(panel).to_contain_text("Jízdy bez přiřazeného druhu: 0")
                 select_order(order,self.customer)
                 expect(panel).to_contain_text("Jízdy bez přiřazeného druhu: 1")

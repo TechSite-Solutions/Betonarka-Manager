@@ -558,7 +558,8 @@ class TransportTests(TestCase):
         order=create_order(self.owner,self.org,{"calculation_id":calc["id"],"plant_id":str(self.a.pk),
             "scheduled_local":"2027-01-05T08:00","address":"Synthetic private grade address"})
         order=change_order(self.owner,self.org,order.pk,{"version":1,"status":"planned","reason":"Synthetic plan"})
-        trip=self.book({**self.payload(qty="8"),"order_id":str(order.pk),"order_version":order.version})
+        trip=self.book({**self.payload(qty="8"),"order_id":str(order.pk),"order_version":order.version,"product_id":str(other.pk)})
+        Trip.objects.filter(pk=trip["id"]).update(planned_product=None)
         # Change catalog display metadata after the immutable calculation was saved.
         type(other).objects.filter(pk=other.pk).update(name="Renamed synthetic C30")
         before=(Trip.objects.count(),AuditEvent.objects.count())
@@ -566,7 +567,7 @@ class TransportTests(TestCase):
         self.assertEqual(response.status_code,200,response.content)
         result=response.json()
         self.assertTrue(result["classification_complete"])
-        self.assertFalse(result["grade_allocation_supported"])
+        self.assertTrue(result["grade_allocation_supported"])
         grades={g["sku"]:g for g in result["grades"]}
         self.assertEqual(set(grades),{"DEMO-C25","DEMO-C30"})
         self.assertEqual(grades["DEMO-C25"]["ordered_m3"],"6.000")
@@ -607,4 +608,52 @@ class TransportTests(TestCase):
         self.client.force_login(self.owner)
         set_module(self.owner,self.org,"transport",False,"Synthetic disable")
         self.assertEqual(self.client.get(url,{"order":order}).status_code,403)
+
+    def test_explicit_grade_booking_caps_and_confirmation(self):
+        self.client.force_login(self.owner)
+        customer=self.orders[0].calculation.customer
+        first=self.orders[0].calculation.snapshot["lines"][0]["product_id"]
+        other=create_product(self.owner,self.org,{"sku":"CAP-C30","name":"Synthetic grade C30","category":"concrete","unit":"m3"})
+        revise_price(self.owner,self.org,other.pk,None,{"version":0,"unit_price":"1000","reason":"Synthetic price"})
+        data={"customer_id":str(customer.pk),"lines":[{"product_id":first,"quantity":"6"},{"product_id":str(other.pk),"quantity":"10"}],"mode":"default"}
+        preview=process(self.owner,self.org,data)
+        calc=process(self.owner,self.org,{**data,"action":"save","fingerprint":preview["fingerprint"],"request_id":str(uuid4())})
+        order=create_order(self.owner,self.org,{"calculation_id":calc["id"],"plant_id":str(self.a.pk),
+            "scheduled_local":"2027-01-05T08:00","address":"Synthetic address"})
+        order=change_order(self.owner,self.org,order.pk,{"version":1,"status":"planned","reason":"Synthetic plan"})
+        base={**self.payload(qty="6"),"order_id":str(order.pk),"order_version":order.version}
+        for delta in ({},{"product_id":str(uuid4())},{"product_id":first,"quantity_m3":"7"},{"product_id":first,"order_version":999}):
+            self.assertEqual(self.post(self.base+"trips/",{**base,**delta}).status_code,400)
+        t=self.book({**base,"product_id":first})
+        self.assertEqual(t["planned_grade"]["product_id"],first)
+        later={**base,"starts_local":"2027-01-05T10:00","ends_local":"2027-01-05T12:00","quantity_m3":"8"}
+        self.assertEqual(self.post(self.base+"trips/",{**later,"product_id":first}).status_code,400)
+        # Simulate a pre-migration reservation: no automatic historical attribution.
+        Trip.objects.filter(pk=t["id"]).update(planned_product=None)
+        self.assertEqual(self.post(self.base+"trips/",{**later,"product_id":str(other.pk)}).status_code,400)
+        self.assertEqual(self.post(self.base+"trips/"+t["id"]+"/cancel/",{"version":t["version"],"reason":"Synthetic release"}).status_code,200)
+        first_trip=self.book({**base,"product_id":first})
+        self.book({**later,"product_id":str(other.pk)})
+        confirm=self.order_base+str(order.pk)+"/confirmation/"
+        self.assertEqual(self.post(confirm,{"version":order.version,"confirmed":True,"reason":"Synthetic confirmation"}).status_code,400)
+        self.book({**later,"product_id":str(other.pk),"quantity_m3":"2","starts_local":"2027-01-05T12:00","ends_local":"2027-01-05T14:00"})
+        review=self.client.get(self.base+"grade-review/",{"order":str(order.pk)}).json()
+        self.assertEqual([g["remaining_m3"] for g in review["grades"]],["0.000","0.000"])
+        self.assertEqual(review["unattributed"]["trip_count"],0)
+        self.assertEqual(self.post(confirm,{"version":order.version,"confirmed":True,"reason":"Synthetic confirmation"}).status_code,200)
+        self.assertTrue(AuditEvent.objects.filter(action="transport.trip_created",object_id=first_trip["id"],after__planned_product_id=first).exists())
+
+    def test_single_grade_old_payload_assigns_new_trip_only(self):
+        self.client.force_login(self.owner)
+        t=self.book()
+        key=self.orders[0].calculation.snapshot["lines"][0]["product_id"]
+        self.assertEqual(t["planned_grade"]["product_id"],key)
+        Trip.objects.filter(pk=t["id"]).update(planned_product=None)
+        later=self.book(self.payload(start="2027-01-05T10:00",end="2027-01-05T12:00"))
+        self.assertEqual(later["planned_grade"]["product_id"],key)
+        review=self.client.get(self.base+"grade-review/",{"order":str(self.orders[0].pk)}).json()
+        self.assertEqual(review["unattributed"]["booked_m3"],"8.000")
+        self.assertEqual(review["grades"][0]["allocated_m3"],"8.000")
+        self.assertIsNone(review["grades"][0]["remaining_m3"])
+        self.assertIsNone(Trip.objects.get(pk=t["id"]).planned_product_id)
 

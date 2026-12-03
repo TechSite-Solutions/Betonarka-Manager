@@ -16,6 +16,7 @@ from orders.services import get_order, state
 from .models import Trip
 from .services import authorize, trip_rows
 from .progress import progress, stage
+from .grades import validate_confirmation
 
 @transaction.atomic
 def confirm_order(actor,org,order_id,data):
@@ -41,6 +42,7 @@ def confirm_order(actor,org,order_id,data):
         p=progress(order)
         if p["ordered_m3"] is None or Decimal(p["ordered_m3"])<=0 or Decimal(p["remaining_m3"])!=0:
             raise ValidationError("Nejprve rezervujte celý objem betonu.")
+        validate_confirmation(order)
         ids={uuid_value(item["product_id"]) for item in order.calculation.snapshot["lines"]}
         if not order.calculation.customer.active or Product.objects.filter(organization=org,pk__in=ids,active=True).count()!=len(ids):
             raise ValidationError("Zákazník nebo produkt již není dostupný.")

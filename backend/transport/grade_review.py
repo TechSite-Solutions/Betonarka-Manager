@@ -14,6 +14,7 @@ from orders.services import get_order
 from .models import Trip
 from .progress import progress
 from .services import authorize
+from .grades import grouped
 
 MAX_TRIPS = 1000
 
@@ -26,34 +27,30 @@ def review(actor, org, plant_id, order_id):
     order = get_order(actor, org, uuid_value(order_id))
     if order.plant_id != plant.pk:
         raise Order.DoesNotExist()
-    grades = []
-    incomplete = False
-    for line in order.calculation.snapshot["lines"]:
-        category = line.get("category")
-        if not category and line["unit"] == "m3":
-            incomplete = True
-        if category != "concrete":
-            continue
-        if line["unit"] != "m3":
-            incomplete = True
-            continue
-        grades.append({
-            "product_id": line["product_id"], "sku": line["sku"], "name": line["name"],
-            "ordered_m3": format(Decimal(line["quantity"]), ".3f"),
-            # Current Trip stores no product or grade identity. Null is not zero.
-            "allocated_m3": None, "delivered_m3": None, "remaining_m3": None,
-        })
     trips = list(Trip.objects.filter(order=order, cancelled=False).order_by("id")[:MAX_TRIPS+1])
     if len(trips) > MAX_TRIPS:
         raise ValidationError("Příliš mnoho jízd pro úplný přehled druhů betonu.")
-    totals = progress(order, trips)
+    items, incomplete, assigned, unknown = grouped(order, trips)
+    grades = []
+    for key, line in items.items():
+        totals = progress(order, assigned[key])
+        # These are quantities on trips with a planned grade, not physical grade evidence.
+        known = bool(assigned[key]) or not unknown
+        grades.append({
+            "product_id": key, "sku": line["sku"], "name": line["name"],
+            "ordered_m3": format(Decimal(line["quantity"]), ".3f"),
+            "allocated_m3": totals["booked_m3"] if known else None,
+            "delivered_m3": totals["delivered_m3"] if known else None,
+            "remaining_m3": None if unknown or incomplete else format(Decimal(line["quantity"])-Decimal(totals["booked_m3"]), ".3f"),
+        })
+    totals = progress(order, unknown)
     return {
         "order_id": str(order.pk), "order_version": order.version,
         "classification_complete": not incomplete,
-        "grade_allocation_supported": False,
+        "grade_allocation_supported": True,
         "grades": grades,
         "unattributed": {
-            "trip_count": len(trips), "booked_m3": totals["booked_m3"],
+            "trip_count": len(unknown), "booked_m3": totals["booked_m3"],
             "reserved_m3": totals["reserved_m3"], "loaded_m3": totals["loaded_m3"],
             "in_transit_m3": totals["in_transit_m3"], "delivered_m3": totals["delivered_m3"],
         },

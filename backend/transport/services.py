@@ -14,6 +14,7 @@ from orders.models import Order
 from orders.services import get_order, schedule
 from .models import Resource, Trip
 from .progress import order_volume, progress, stage
+from .grades import select_grade, label
 
 def authorize(actor,org,permission):
     require(actor,org,"transport.view")
@@ -37,7 +38,7 @@ def resource_json(r):
 def trip_json(t,zone):
     observation=getattr(t,"return_observation",None)
     discrepancy=None if t.loaded_m3 is None or t.delivered_m3 is None else t.loaded_m3-t.delivered_m3
-    return {"delivery_discrepancy_m3":None if discrepancy is None else format(discrepancy,".3f"),
+    return {"planned_grade":label(t),"delivery_discrepancy_m3":None if discrepancy is None else format(discrepancy,".3f"),
         "return_observation":({"id":str(observation.pk),"quantity_m3":format(observation.quantity_m3,".3f"),
             "unexplained_m3":format(observation.discrepancy_m3-observation.quantity_m3,".3f"),"reference":observation.reference,
             "reason":observation.reason,"author":observation.author.username,"created_at":observation.created_at.isoformat(),
@@ -138,10 +139,11 @@ def create_trip(actor,org,plant_id,data):
     booked=Decimal(progress(order)["booked_m3"])
     if booked+qty>order_volume(order):
         raise ValidationError("Součet jízd překračuje objednané množství betonu.")
-    t=Trip.objects.create(order=order,mixer=mixer,driver=driver,pump=pump,starts_at=start,ends_at=end,quantity_m3=qty,created_by=actor)
+    product_id=select_grade(order,org,data.get("product_id"),qty)
+    t=Trip.objects.create(order=order,planned_product_id=product_id,mixer=mixer,driver=driver,pump=pump,starts_at=start,ends_at=end,quantity_m3=qty,created_by=actor)
     _audit(org,actor,"transport.trip_created",t,after={"order_id":str(order.pk),"mixer_id":str(mixer.pk),
         "driver_id":str(driver.pk),"pump_id":str(pump.pk) if pump else None,"starts_at":start.isoformat(),
-        "ends_at":end.isoformat(),"quantity_m3":str(qty)})
+        "ends_at":end.isoformat(),"quantity_m3":str(qty),"planned_product_id":product_id})
     return t
 
 @transaction.atomic

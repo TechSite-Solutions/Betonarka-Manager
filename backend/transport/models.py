@@ -27,6 +27,7 @@ class Resource(models.Model):
 class Trip(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     order = models.ForeignKey("orders.Order", on_delete=models.PROTECT, related_name="trips")
+    planned_product = models.ForeignKey("catalog.Product",on_delete=models.PROTECT,null=True,blank=True,related_name="planned_trips")
     mixer = models.ForeignKey(Resource,on_delete=models.PROTECT,related_name="mixer_trips")
     driver = models.ForeignKey(Resource,on_delete=models.PROTECT,related_name="driver_trips")
     pump = models.ForeignKey(Resource,on_delete=models.PROTECT,related_name="pump_trips",null=True,blank=True)

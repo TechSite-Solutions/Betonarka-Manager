@@ -119,3 +119,6 @@ GET `/api/v1/organizations/{org}/transport/{plant}/resource-schedule/?day=YYYY-M
 
 ### O-02B.1 — concrete grade review (implemented; validation pending)
 GET `/api/v1/organizations/{org}/transport/{plant}/grade-review/?order={order}`: transport.view + orders.view, enabled transport, scoped plant and order, no-store. Immutable calculation items with product_id/sku/name/ordered_m3, classification_complete, grade_allocation_supported=false, allocated/delivered/remaining_m3=null until explicit attribution implemented. Unattributed noncancelled trip aggregate separate (max 1000 trips; reject overflow). No price/contact, no mutations or automatic inference.
+
+### O-02B.2 (implementation pending verification)
+Trip POST accepts product_id (mandatory for multi-grade; omitted for complete single-grade only). Trip response planned_grade nullable snapshot product_id/sku/name. Grade review grade_allocation_supported=true, known planned-grade allocation and associated delivery volumes, remaining null if unresolved legacy rows. Aggregate unattributed separate. No physical grade evidence.
