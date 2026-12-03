@@ -28,6 +28,12 @@ No deadlines or percentage invented. Status: IMPLEMENTED = code exists; VERIFIED
 | P-01 | PLANNED | Owner-authorized private pilot with accepted scope, training, data migration and verified rollback; no auto-deploy | S-02, sign-offs for enabled modules |
 
 ## Execution order
+
+
+## 2026-12-03 — O-01E.3c continuation checkpoint
+Exact inspected HEAD `e617bdf4abb95c61fa19400a8034626eb0ed468f`: [run 46984226189](https://github.com/TechSite-Solutions/Betonarka-Manager/actions/runs/46984226189) completed successfully, all backend/frontend/Compose steps successful. Native backend 161/161 in 41.615s (job 143833406429); isolated backend 161/161 in 45.822s (job 143833406362), six parser tests per build, TypeScript/Vite, migrations/drift, Compose checks and cleanup; isolated exits 0/0. Companion run 46984214670 reports success. This is actual log evidence at the inspected SHA, not browser acceptance.
+[O-01E.3c browser matrix and correction proposal](O-01E3C-ACCEPTANCE-DESIGN.md) prepared from inspected source. All B01–B14 PENDING; browser runtime not available in this session, no browser execution, no application changes, no new business phase. Correction/reconciliation policy proposed only, not approved. First unfinished gate remains O-01E.3c. No merge/deploy; preserve main and gh-pages.
+
 Current: O-01E.3c synthetic browser acceptance and source reconciliation design. I-01/I-02 settlement and I-03 actual allocation remain policy-blocked. O-01E.3b automated gate is green; Windows helper and release acceptance remain open.
 
 ## Definition of done per task
