@@ -82,3 +82,38 @@ jobs:
       - name: Remove only isolated validation containers and volumes
         if: always()
         run: docker compose --env-file .env.erp.example -f docker-compose.ci.yml down --volumes --remove-orphans
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: betonarka
+          POSTGRES_USER: betonarka
+          POSTGRES_PASSWORD: ci-browser-test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U betonarka -d betonarka"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      DJANGO_SECRET_KEY: ci-browser-test-only-not-a-production-secret
+      POSTGRES_PASSWORD: ci-browser-test-only
+      POSTGRES_HOST: 127.0.0.1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install -r backend/requirements.txt playwright==1.51.1
+      - run: python -m playwright install --with-deps chromium
+      - run: npm install --prefix frontend
+      - name: Synthetic Chromium acceptance against Django and PostgreSQL
+        working-directory: backend
+        run: python manage.py test orders.browser_acceptance -v 2

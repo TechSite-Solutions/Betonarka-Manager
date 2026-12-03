@@ -40,3 +40,7 @@ B03/B10 must distinguish a request blocked before send from a response lost afte
 
 ## Next action
 Run B01–B14 in a disposable browser-backed environment, record actual results with exact SHA and correct failures in a bounded slice; keep gate BLOCKED until evidence. Then review the proposed policy with the product owner before implementing source corrections or proceeding to O-02. Windows helper issue #3 remains separate. No merge/deploy.
+
+
+## 2026-12-03 — O-01E.3c browser harness implemented, evidence pending
+Baseline `f3d54aa2f1eaf7dc05cf55d84d4ff2d5e759c4fb`: [run 47092532098](https://github.com/TechSite-Solutions/Betonarka-Manager/actions/runs/47092532098) and 47092521904 both report success. Added a separate GitHub Actions Chromium job, explicit Django LiveServerTestCase with real PostgreSQL, Vite loopback-only test configuration, actual login/CSRF, synthetic backup, source registration, reviewed preview, lost response after server commit, identical retry, normal cancellation and duplicate rejection. DB counts assert no stock movement, production job, material reservation or trip. The test is a first bounded slice covering parts of B01/B02/B07/B09/B10/B12/B14; it does not cover all matrix rows. No observed browser execution at this checkpoint, no gate promotion. Run exact new-code CI and inspect browser log; fix failures before adding more scenarios. No application behavior changes, no production data, no merge/deploy. Playwright is a CI-only pinned dependency; ordinary frontend/backend dependencies and runtime remain unchanged.

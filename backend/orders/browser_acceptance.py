@@ -1,0 +1,217 @@
+"""Isolated synthetic Chromium acceptance. Explicit test label only; no production DB."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+from urllib.request import urlopen
+from uuid import uuid4
+
+from django.contrib.auth import get_user_model
+from django.test import LiveServerTestCase, override_settings
+from playwright.sync_api import sync_playwright, expect
+from catalog.models import Calculation
+from catalog.services import create_product, revise_price
+from core.models import AuditEvent
+from core.services import create_organization, create_plant, set_module
+from crm.services import create_customer
+from inventory.models import Movement
+from production.models import ProductionJob, MaterialReservation
+from transport.models import Trip
+from .models import LegacySource, LegacyDraftOrigin, Order
+
+
+@override_settings(SESSION_COOKIE_SECURE=False, CSRF_COOKIE_SECURE=False)
+class LegacyBrowserAcceptance(LiveServerTestCase):
+    host = "127.0.0.1"
+    ui = "http://127.0.0.1:5173"
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        frontend = Path(__file__).resolve().parents[2] / "frontend"
+        log = tempfile.TemporaryFile(mode="w+b")
+        cls.addClassCleanup(log.close)
+        proc = subprocess.Popen(
+            ["node", "node_modules/vite/bin/vite.js", "--config",
+             "tests/browser/vite.config.mjs"],
+            cwd=frontend, env={**os.environ, "BROWSER_TEST_BACKEND": cls.live_server_url},
+            stdout=log, stderr=subprocess.STDOUT,
+        )
+        def stop():
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=10)
+        cls.addClassCleanup(stop)
+        deadline = time.monotonic() + 45
+        while time.monotonic() < deadline and proc.poll() is None:
+            try:
+                with urlopen(cls.ui + "/api/v1/health/", timeout=2) as response:
+                    if response.status == 200:
+                        return
+            except OSError:
+                time.sleep(0.3)
+        log.seek(0)
+        raise RuntimeError("Browser test server did not start: " + log.read().decode(errors="replace")[-4000:])
+
+    def setUp(self):
+        self.password = str(uuid4()) + "Aa!"
+        self.owner = get_user_model().objects.create_user(username="synthetic-browser-owner", password=self.password)
+        self.org = create_organization(self.owner, "Synthetic browser organization")
+        self.plant = create_plant(self.owner, self.org, "Synthetic browser plant")
+        for module in ("crm", "catalog", "pricing", "orders"):
+            set_module(self.owner, self.org, module, True, "Synthetic browser fixture")
+        self.customer = create_customer(self.owner, self.org, {"kind":"company", "name":"Synthetic browser customer"})
+        self.product = create_product(self.owner, self.org, {"sku":"BROWSER-C25", "name":"Synthetic browser concrete", "category":"concrete", "unit":"m3"})
+        revise_price(self.owner, self.org, self.product.pk, None, {"version":0, "unit_price":"3000", "reason":"Synthetic browser price"})
+        self.base = self.ui + f"/api/v1/organizations/{self.org.pk}/orders/"
+
+    def counts(self):
+        return tuple(model.objects.count() for model in
+            (LegacySource, Order, Calculation, LegacyDraftOrigin, Trip, ProductionJob, MaterialReservation, Movement))
+
+    def test_registered_source_and_draft_interrupted_response_cancel(self):
+        raw_id = "synthetic-private-row-id-B01"
+        sentinel = "synthetic-unrelated-sentinel-B01"
+        row = {"id":raw_id, "customer":"Synthetic legacy customer", "concrete":"C25/30",
+               "date":"2028-02-29", "time":"08:30", "quantity":2.5,
+               "status":"new", "pumpType":"none", "fraction":""}
+        backup = {"version":3, "orders":[row,{**row,"id":sentinel,"customer":sentinel,"time":"10:30","status":"done"}],
+                  "tasks":[],"goals":[],"notes":[],"dailyNotes":{},"weeklyNotes":{},"weeklyChecklist":{}}
+        digest = hashlib.sha256(raw_id.encode()).hexdigest()
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            try:
+                page = browser.new_page()
+                page.set_default_timeout(15000)
+                page.goto(self.ui)
+                page.get_by_label("Uživatelské jméno").fill(self.owner.username)
+                page.get_by_label("Heslo", exact=True).fill(self.password)
+                page.get_by_role("button", name="Přihlásit se", exact=True).click()
+                orders = page.locator("section.crm").filter(has=page.get_by_role("heading",name="Objednávky",exact=True))
+                open_backup = orders.get_by_role("button",name="Zkontrolovat zálohu starého plánovače")
+                expect(open_backup).to_be_visible()
+                outgoing = []
+                page.on("request", lambda req: outgoing.append((req.url, req.post_data or "")))
+                open_backup.click()
+                orders.locator('input[type="file"]').set_input_files({
+                    "name":"synthetic-v3.json", "mimeType":"application/json",
+                    "buffer":json.dumps(backup).encode(),
+                })
+                first = orders.get_by_role("row").filter(has_text="Synthetic legacy customer")
+                expect(first).to_be_visible()
+                self.assertFalse(any(raw_id in url+body or sentinel in url+body for url,body in outgoing))
+                self.assertEqual(self.counts(), (0,0,0,0,0,0,0,0))
+                first.get_by_role("button",name="Prověřit přiřazení").click()
+                mapping = orders.get_by_role("heading",name="Ruční přiřazení řádku 1",exact=True).locator("..")
+                mapping.get_by_label("Betonárna",exact=True).select_option(str(self.plant.pk))
+                mapping.get_by_label("Vyhledat zákazníka").fill("Synthetic browser customer")
+                mapping.get_by_role("button",name="Hledat zákazníka").click()
+                mapping.get_by_role("button",name="Synthetic browser customer",exact=False).click()
+                mapping.get_by_label("Vyhledat beton").fill("BROWSER-C25")
+                mapping.get_by_role("button",name="Hledat beton").click()
+                mapping.get_by_role("button",name="BROWSER-C25 · Synthetic browser concrete").click()
+                mapping.get_by_role("checkbox",name="Potvrzuji pouze kontrolu",exact=False).check()
+                mapping.get_by_role("button",name="Prověřit cenu a možné duplicity").click()
+                transfer = orders.get_by_role("heading",name="Převod jediného řádku do rozpracované objednávky").locator("..")
+                picker = transfer.get_by_role("heading",name="Zdroj původního plánovače").locator("..")
+                picker.get_by_role("button",name="Registrovat jiný původní plánovač").click()
+                picker.get_by_label("Název zdroje (bez osobních údajů)").fill("Synthetic browser source")
+                picker.get_by_label("Důvod registrace").fill("Synthetic identity review")
+                register = picker.get_by_role("button",name="Potvrdit registraci zdroje")
+                expect(register).to_be_disabled()
+                picker.get_by_role("checkbox").check()
+                with page.expect_response(lambda r:r.url==self.base+"legacy-sources/" and r.request.method=="POST") as registration:
+                    register.click()
+                self.assertEqual(registration.value.status,201)
+                source = registration.value.json()
+                expect(picker.get_by_label("Registrovaný zdroj")).to_have_value(source["namespace"])
+                self.assertEqual(self.counts(), (1,0,0,0,0,0,0,0))
+                self.assertEqual(AuditEvent.objects.filter(action="order.legacy_source_registered").count(),1)
+
+                transfer.get_by_label("Ověřená adresa dodání").fill("Synthetic reviewed address")
+                transfer.get_by_label("Důvod převodu",exact=False).fill("Synthetic transfer review")
+                transfer.get_by_role("checkbox",name="Ověřil/a jsem stabilní zdroj",exact=False).check()
+                before = self.counts()
+                with page.expect_response(lambda r:r.url==self.base+"legacy-draft/" and r.request.method=="POST") as prepared:
+                    transfer.get_by_role("button",name="Připravit náhled převodu").click()
+                self.assertEqual(prepared.value.status,200)
+                preview = prepared.value.json()
+                self.assertFalse(preview["persisted"])
+                self.assertEqual(preview["current_net_total"],"7500.00")
+                self.assertEqual(prepared.value.request.post_data_json["source_key"],digest)
+                self.assertEqual(self.counts(),before)
+                save = transfer.get_by_role("button",name="Potvrdit vytvoření rozpracované objednávky")
+                expect(save).to_be_visible()
+
+                # Forward the request to the real server, assert committed response,
+                # then lose ONLY the browser delivery. Retry the untouched form.
+                intercepted = []
+                def lose_response(route):
+                    if route.request.method!="POST" or route.request.post_data_json.get("action")!="save":
+                        route.continue_()
+                        return
+                    response = route.fetch()
+                    intercepted.append((response.status, response.json(), route.request.post_data_json))
+                    route.abort("connectionreset")
+                page.route(self.base+"legacy-draft/",lose_response)
+                save.click()
+                expect(transfer.get_by_role("alert")).to_be_visible()
+                expect(save).to_be_enabled()
+                self.assertEqual(len(intercepted),1)
+                status, result, payload = intercepted[0]
+                self.assertEqual(status,201)
+                self.assertEqual(result["status"],"draft")
+                self.assertEqual(self.counts(),(1,1,1,1,0,0,0,0))
+                page.unroute(self.base+"legacy-draft/",lose_response)
+                with page.expect_response(lambda r:r.url==self.base+"legacy-draft/" and r.request.method=="POST") as retry:
+                    save.click()
+                self.assertEqual(retry.value.status,200)
+                self.assertEqual(retry.value.request.post_data_json,payload)
+                self.assertEqual(retry.value.json(),result)
+                expect(transfer.get_by_role("status")).to_contain_text(result["order_id"])
+                self.assertEqual(self.counts(),(1,1,1,1,0,0,0,0))
+                self.assertEqual(AuditEvent.objects.filter(action="order.legacy_draft_created").count(),1)
+                self.assertFalse(any(raw_id in url+body or sentinel in url+body for url,body in outgoing))
+
+                page.reload()
+                order_button = orders.locator("aside.crm-directory button.crm-person").filter(has_text=self.customer.name)
+                order_button.click()
+                detail = orders.locator("article.crm-card")
+                expect(detail.get_by_role("heading",name="Původ převedené objednávky")).to_be_visible()
+                expect(detail.get_by_text("Zdroj: Synthetic browser source",exact=True)).to_be_visible()
+                detail.get_by_role("button",name="Upravit termín / stav").click()
+                detail.get_by_label("Stav",exact=True).select_option("cancelled")
+                detail.get_by_label("Důvod změny").fill("Synthetic cancellation")
+                with page.expect_response(lambda r:r.url==self.base+result["order_id"]+"/" and r.request.method=="POST") as cancelled:
+                    detail.get_by_role("button",name="Uložit",exact=True).click()
+                self.assertEqual(cancelled.value.status,200)
+                self.assertEqual(cancelled.value.json()["status"],"cancelled")
+                expect(detail.get_by_role("heading",name="Původ převedené objednávky")).to_be_visible()
+                expect(detail.get_by_text("Zdroj: Synthetic browser source",exact=True)).to_be_visible()
+                order = Order.objects.get(pk=result["order_id"])
+                origin = LegacyDraftOrigin.objects.get(order=order)
+                self.assertEqual(order.status,"cancelled")
+                self.assertEqual(str(origin.namespace),source["namespace"])
+                self.assertEqual(origin.source_key,digest)
+                # Same real authenticated browser session/CSRF; no synthetic login bypass.
+                csrf = next(c["value"] for c in page.context.cookies() if c["name"]=="csrftoken")
+                headers={"X-CSRFToken":csrf,"Origin":self.ui}
+                exact = page.request.post(self.base+"legacy-draft/",data=payload,headers=headers)
+                self.assertEqual(exact.status,200)
+                self.assertEqual(exact.json()["status"],"cancelled")
+                duplicate = page.request.post(self.base+"legacy-draft/",data={**payload,"request_id":str(uuid4())},headers=headers)
+                self.assertEqual(duplicate.status,400)
+                new_preview = {k:v for k,v in payload.items() if k not in ("fingerprint","request_id")}
+                new_preview["action"]="preview"
+                self.assertEqual(page.request.post(self.base+"legacy-draft/",data=new_preview,headers=headers).status,400)
+                self.assertEqual(self.counts(),(1,1,1,1,0,0,0,0))
+                self.assertEqual(AuditEvent.objects.filter(action="order.legacy_draft_created").count(),1)
+            finally:
+                browser.close()

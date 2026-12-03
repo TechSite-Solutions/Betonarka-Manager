@@ -30,6 +30,11 @@ No deadlines or percentage invented. Status: IMPLEMENTED = code exists; VERIFIED
 ## Execution order
 
 
+## 2026-12-03 — O-01E.3c browser harness implemented, evidence pending
+Baseline `f3d54aa2f1eaf7dc05cf55d84d4ff2d5e759c4fb`: [run 47092532098](https://github.com/TechSite-Solutions/Betonarka-Manager/actions/runs/47092532098) and 47092521904 both report success. Added a separate GitHub Actions Chromium job, explicit Django LiveServerTestCase with real PostgreSQL, Vite loopback-only test configuration, actual login/CSRF, synthetic backup, source registration, reviewed preview, lost response after server commit, identical retry, normal cancellation and duplicate rejection. DB counts assert no stock movement, production job, material reservation or trip. The test is a first bounded slice covering parts of B01/B02/B07/B09/B10/B12/B14; it does not cover all matrix rows. No observed browser execution at this checkpoint, no gate promotion. Run exact new-code CI and inspect browser log; fix failures before adding more scenarios. No application behavior changes, no production data, no merge/deploy. Playwright is a CI-only pinned dependency; ordinary frontend/backend dependencies and runtime remain unchanged.
+
+
+
 ## 2026-12-03 — O-01E.3c continuation checkpoint
 Exact inspected HEAD `e617bdf4abb95c61fa19400a8034626eb0ed468f`: [run 46984226189](https://github.com/TechSite-Solutions/Betonarka-Manager/actions/runs/46984226189) completed successfully, all backend/frontend/Compose steps successful. Native backend 161/161 in 41.615s (job 143833406429); isolated backend 161/161 in 45.822s (job 143833406362), six parser tests per build, TypeScript/Vite, migrations/drift, Compose checks and cleanup; isolated exits 0/0. Companion run 46984214670 reports success. This is actual log evidence at the inspected SHA, not browser acceptance.
 [O-01E.3c browser matrix and correction proposal](O-01E3C-ACCEPTANCE-DESIGN.md) prepared from inspected source. All B01–B14 PENDING; browser runtime not available in this session, no browser execution, no application changes, no new business phase. Correction/reconciliation policy proposed only, not approved. First unfinished gate remains O-01E.3c. No merge/deploy; preserve main and gh-pages.
