@@ -184,7 +184,21 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 preview = prepared.value.json()
                 self.assertFalse(preview["persisted"])
                 self.assertEqual(preview["current_net_total"],"7500.00")
-                self.assertEqual(prepared.value.request.post_data_json["source_key"],digest)
+                self.assertEqual(prepared.value.request.post_data_json,{
+                    "action":"preview","namespace":source["namespace"],"source_key":digest,
+                    "plant_id":str(self.plant.pk),"customer_id":str(self.customer.pk),
+                    "product_id":str(self.product.pk),"quantity":"2.5","scheduled_local":"2028-02-29T08:30",
+                    "address":"Synthetic reviewed address","reason":"Synthetic transfer review",
+                    "confirm_concrete_only":True,
+                })
+                self.assertEqual(preview["customer_name"],self.customer.name)
+                self.assertEqual(preview["product_name"],self.product.name)
+                self.assertEqual(preview["scheduled_local"],"2028-02-29T08:30")
+                self.assertEqual(preview["delivery"],{
+                    "site_id":None,"site_name":"","address":"Synthetic reviewed address",
+                    "contact_id":None,"contact_name":self.customer.name,"phone":self.customer.phone,
+                    "email":self.customer.email,
+                })
                 self.assertEqual(self.counts(),before)
                 print("B07: reviewed preview, hash and no-write counts checked", flush=True)
                 save = transfer.get_by_role("button",name="Potvrdit vytvoření rozpracované objednávky")
@@ -220,6 +234,35 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 self.assertEqual(self.audit_count("order.legacy_draft_created"),1)
                 self.assertFalse(any(raw_id in url+body or sentinel in url+body for url,body in outgoing))
 
+                def saved_state():
+                    order=Order.objects.select_related("calculation").get(pk=result["order_id"])
+                    origin=LegacyDraftOrigin.objects.get(order=order)
+                    audits=list(AuditEvent.objects.filter(action__in=[
+                        "order.legacy_source_registered","order.legacy_draft_created"
+                    ]).values("action","before","after","reason"))
+                    return {
+                        "status":order.status,"confirmed":order.confirmed_at,
+                        "calculation_customer":str(order.calculation.customer_id),
+                        "calculation_total":order.calculation.snapshot["total"],
+                        "address":order.delivery["address"],
+                        "namespace":str(origin.namespace),"key":origin.source_key,
+                        "author":str(origin.author_id),"audit":audits,
+                    }
+                state=self.db_read(saved_state)
+                self.assertEqual(state["status"],"draft")
+                self.assertIsNone(state["confirmed"])
+                self.assertEqual(state["calculation_customer"],str(self.customer.pk))
+                self.assertEqual(state["calculation_total"],"7500.00")
+                self.assertEqual(state["address"],"Synthetic reviewed address")
+                self.assertEqual(state["namespace"],source["namespace"])
+                self.assertEqual(state["key"],digest)
+                self.assertEqual(state["author"],str(self.owner.pk))
+                self.assertEqual(len(state["audit"]),2)
+                audit_text=json.dumps(state["audit"],default=str)
+                self.assertNotIn(raw_id,audit_text)
+                self.assertNotIn(sentinel,audit_text)
+                self.assertNotIn("Synthetic reviewed address",audit_text)
+                print("B07/B09/B14: exact preview payload, saved calculation, draft and redacted audit checked",flush=True)
                 print("B09/B10: draft committed, lost response and replay checked", flush=True)
                 page.reload()
                 order_button = orders.locator("aside.crm-directory button.crm-person").filter(has_text=self.customer.name)
@@ -500,6 +543,53 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 self.assertEqual(self.counts(),(1,0,0,0,0,0,0,0))
                 self.assertEqual(self.audit_count("order.legacy_draft_created"),0)
                 print("B08 subset: stale price rejected atomically; fresh reviewed price returned",flush=True)
+                from crm.services import update_customer
+                from catalog.calculation import process
+                from .services import create_order
+                # A main contact revision must invalidate the existing review.
+                self.db_read(lambda:update_customer(self.owner,self.org,self.customer.pk,{
+                    "version":self.customer.version,"kind":self.customer.kind,"name":self.customer.name,
+                    "active":True,"email":"synthetic-updated@example.invalid",
+                    "reason":"Synthetic concurrent contact revision",
+                }))
+                before=self.counts()
+                audit_before=self.audit_count("order.legacy_draft_created")
+                with page.expect_response(lambda r:r.url==draft_url and r.request.method=="POST") as stale_contact:
+                    save.click()
+                self.assertEqual(stale_contact.value.status,400)
+                expect(transfer.locator(":scope > [role=alert]")).to_contain_text("Vytvořte nový náhled")
+                self.assertEqual(self.counts(),before)
+                self.assertEqual(self.audit_count("order.legacy_draft_created"),audit_before)
+                with page.expect_response(lambda r:r.url==draft_url and r.request.method=="POST") as contact_preview:
+                    prepare.click()
+                self.assertEqual(contact_preview.value.status,200)
+                self.assertEqual(contact_preview.value.json()["delivery"]["email"],"synthetic-updated@example.invalid")
+                self.assertNotEqual(contact_preview.value.json()["fingerprint"],updated.value.json()["fingerprint"])
+                expect(save).to_be_visible()
+                # A competing order inserted after review must block save, even
+                # with an otherwise current fingerprint.
+                def competing_order():
+                    data={"customer_id":str(self.customer.pk),"lines":[
+                        {"product_id":str(self.product.pk),"quantity":"2.5"}],"mode":"default"}
+                    review=process(self.owner,self.org,data)
+                    calculation=process(self.owner,self.org,{**data,"action":"save",
+                        "fingerprint":review["fingerprint"],"request_id":str(uuid4())})
+                    order=create_order(self.owner,self.org,{"calculation_id":calculation["id"],
+                        "plant_id":str(self.plant.pk),"scheduled_local":"2028-02-29T08:30",
+                        "address":"Synthetic competing address"})
+                    return str(order.pk)
+                competing_id=self.db_read(competing_order)
+                self.assertEqual(self.counts(),(1,1,1,0,0,0,0,0))
+                before_audits=self.db_read(lambda:AuditEvent.objects.count())
+                with page.expect_response(lambda r:r.url==draft_url and r.request.method=="POST") as conflict:
+                    save.click()
+                self.assertEqual(conflict.value.status,400)
+                expect(transfer.locator(":scope > [role=alert]")).to_contain_text("Ve stejném termínu")
+                self.assertEqual(self.counts(),(1,1,1,0,0,0,0,0))
+                self.assertEqual(self.db_read(lambda:AuditEvent.objects.count()),before_audits)
+                self.assertEqual(self.audit_count("order.legacy_draft_created"),0)
+                self.assertEqual(page.request.get(self.base+competing_id+"/").status,200)
+                print("B08: changed contact and concurrent same-time order rejected without partial writes",flush=True)
             finally:
                 browser.close()
 
