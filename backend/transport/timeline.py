@@ -6,7 +6,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Q
 from django.http import JsonResponse
-from django.utils import timezone
+from django.utils.timezone import now as schedule_now
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 from core.admin_views import scoped, fail
@@ -40,7 +40,7 @@ def daily(actor, org, plant_id, day):
         raise ValidationError("Vyberte platný den rozpisu.") from exc
     lower = schedule(start.isoformat()+"T00:00", plant)
     upper = schedule(end.isoformat()+"T00:00", plant)
-    now = timezone.now()
+    now = schedule_now()
     zone = ZoneInfo(plant.timezone)
     resources = list(Resource.objects.filter(plant=plant)[:MAX_RESOURCES+1])
     if len(resources) > MAX_RESOURCES:

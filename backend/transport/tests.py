@@ -497,7 +497,7 @@ class TransportTests(TestCase):
         # ended yesterday, so a planned-only query would hide this open trip.
         Trip.objects.filter(pk=ongoing["id"]).update(departed_at=datetime(2027,1,4,21,30,tzinfo=timezone.utc),loaded_m3="4.000")
         before=(Trip.objects.count(),AuditEvent.objects.count())
-        with patch("transport.timeline.timezone.now",return_value=datetime(2027,1,5,12,0,tzinfo=timezone.utc)):
+        with patch("transport.timeline.schedule_now",return_value=datetime(2027,1,5,12,0,tzinfo=timezone.utc)):
             response=self.client.get(self.base+"resource-schedule/",{"day":"2027-01-05"})
             self.assertEqual(response.status_code,200,response.content)
             data=response.json()

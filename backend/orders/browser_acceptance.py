@@ -811,3 +811,90 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
             finally:
                 browser.close()
 
+    def test_o02a_daily_resource_schedule_in_browser(self):
+        from datetime import timedelta
+        from zoneinfo import ZoneInfo
+        from django.utils import timezone
+        from catalog.calculation import process
+        from orders.services import create_order, change_order, schedule
+        from transport.services import create_resource, create_trip
+
+        set_module(self.owner,self.org,"transport",True,"Synthetic schedule fixture")
+        today=timezone.now().astimezone(ZoneInfo(self.plant.timezone)).date()
+        earlier=(today-timedelta(days=2)).isoformat()
+        day=(today+timedelta(days=2)).isoformat()
+        next_day=(today+timedelta(days=3)).isoformat()
+        empty_day=(today+timedelta(days=4)).isoformat()
+        data={"customer_id":str(self.customer.pk),"lines":[
+            {"product_id":str(self.product.pk),"quantity":"2.5"}],"mode":"default"}
+        reviewed=process(self.owner,self.org,data)
+        calc=process(self.owner,self.org,{**data,"action":"save",
+            "fingerprint":reviewed["fingerprint"],"request_id":str(uuid4())})
+        order=create_order(self.owner,self.org,{"calculation_id":calc["id"],
+            "plant_id":str(self.plant.pk),"scheduled_local":day+"T08:30",
+            "address":"Synthetic schedule private address"})
+        order=change_order(self.owner,self.org,order.pk,{"version":order.version,
+            "status":"planned","reason":"Synthetic plan"})
+        resources={}
+        for code,kind in [("S-M","mixer"),("S-D","driver"),("S-P","pump")]:
+            resources[kind]=create_resource(self.owner,self.org,str(self.plant.pk),{
+                "code":code,"kind":kind,"name":"Synthetic schedule "+kind,
+                "capacity_m3":"8","boom_m":"36"})
+        payload={"order_id":str(order.pk),"order_version":order.version,
+            "mixer_id":str(resources["mixer"].pk),"driver_id":str(resources["driver"].pk),
+            "pump_id":str(resources["pump"].pk),"quantity_m3":"1"}
+        old=create_trip(self.owner,self.org,str(self.plant.pk),{**payload,
+            "starts_local":earlier+"T08:00","ends_local":earlier+"T10:00"})
+        planned=create_trip(self.owner,self.org,str(self.plant.pk),{**payload,
+            "starts_local":day+"T23:00","ends_local":next_day+"T01:00"})
+        # Recorded, unresolved departure fixture; no real delivery or booking.
+        Trip.objects.filter(pk=old.pk).update(
+            departed_at=schedule(earlier+"T08:30",self.plant),loaded_m3="1.000")
+        before=(Trip.objects.count(),AuditEvent.objects.count())
+        url=self.ui+f"/api/v1/organizations/{self.org.pk}/transport/{self.plant.pk}/resource-schedule/"
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch()
+            try:
+                page=browser.new_page()
+                page.set_default_timeout(15000)
+                page.goto(self.ui)
+                page.get_by_label("Uživatelské jméno").fill(self.owner.username)
+                page.get_by_label("Heslo",exact=True).fill(self.password)
+                page.get_by_role("button",name="Přihlásit se",exact=True).click()
+                panel=page.get_by_role("heading",name="Denní rozpis techniky a řidičů",exact=True).locator("xpath=..")
+                expect(panel).to_be_visible()
+                date_input=panel.get_by_label("Den rozpisu")
+                def select_day(value):
+                    with page.expect_response(lambda r:r.url==url+"?day="+value and r.request.method=="GET") as response:
+                        date_input.fill(value)
+                    self.assertEqual(response.value.status,200)
+                    return response.value.json()
+                result=select_day(day)
+                self.assertEqual(result["trip_count"],2)
+                self.assertNotIn("Synthetic schedule private address",json.dumps(result))
+                self.assertNotIn(self.customer.name,json.dumps(result))
+                for kind in ("mixer","driver","pump"):
+                    row=panel.get_by_role("row").filter(has_text="Synthetic schedule "+kind)
+                    expect(row).to_have_count(1)
+                    plan=row.get_by_role("cell").nth(0)
+                    actual=row.get_by_role("cell").nth(1)
+                    expect(plan).to_contain_text(str(planned.pk))
+                    expect(plan).not_to_contain_text(str(old.pk))
+                    expect(actual).to_contain_text(str(old.pk))
+                    expect(actual).to_contain_text("Bez zaznamenaného návratu, po plánovaném konci")
+                    expect(actual).not_to_contain_text(str(planned.pk))
+                self.assertEqual(select_day(next_day)["trip_count"],2)
+                expect(panel.get_by_role("row").filter(has_text="Synthetic schedule mixer").get_by_role("cell").nth(0)).to_contain_text(str(planned.pk))
+                self.assertEqual(select_day(empty_day)["trip_count"],1)
+                row=panel.get_by_role("row").filter(has_text="Synthetic schedule mixer")
+                expect(row.get_by_role("cell").nth(0)).to_contain_text("Bez evidované rezervace v tomto dni")
+                expect(row.get_by_role("cell").nth(1)).to_contain_text(str(old.pk))
+                with page.expect_response(lambda r:r.url==url+"?day="+empty_day and r.request.method=="GET") as refreshed:
+                    panel.get_by_role("button",name="Obnovit denní rozpis").click()
+                self.assertEqual(refreshed.value.status,200)
+                expect(row.get_by_role("cell").nth(1)).to_contain_text(str(old.pk))
+                self.assertEqual(self.db_read(lambda:(Trip.objects.count(),AuditEvent.objects.count())),before)
+                print("O-02A: Czech daily schedule separates plans and observations; cross-midnight, open trip, date selection, refresh and read-only state checked",flush=True)
+            finally:
+                browser.close()
+
