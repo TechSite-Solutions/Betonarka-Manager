@@ -503,3 +503,148 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
             finally:
                 browser.close()
 
+    def test_existing_source_adoption_pagination_and_reload_recovery(self):
+        from .legacy_sources import register as register_source
+        from .services import create_order
+        from catalog.calculation import process
+        # Simulate one immutable origin from before the source registry existed.
+        calculation = {"customer_id":str(self.customer.pk),"lines":[
+            {"product_id":str(self.product.pk),"quantity":"2.5"}],"mode":"default"}
+        reviewed = process(self.owner,self.org,calculation)
+        saved = process(self.owner,self.org,{**calculation,"action":"save",
+            "fingerprint":reviewed["fingerprint"],"request_id":str(uuid4())})
+        old_order = create_order(self.owner,self.org,{"calculation_id":saved["id"],
+            "plant_id":str(self.plant.pk),"scheduled_local":"2028-02-29T07:00",
+            "address":"Synthetic earlier address"})
+        old_namespace = str(uuid4())
+        old_origin = LegacyDraftOrigin.objects.create(organization=self.org,order=old_order,
+            namespace=old_namespace,source_key="b"*64,request_id=uuid4(),
+            review_fingerprint="c"*64,author=self.owner)
+        origin_before = LegacyDraftOrigin.objects.values().get(pk=old_origin.pk)
+        order_before = Order.objects.values().get(pk=old_order.pk)
+        for n in range(50):
+            register_source(self.owner,self.org,{"label":f"Synthetic seeded source {n:02}",
+                "reason":"Synthetic pagination fixture","existing_namespace":None,
+                "request_id":str(uuid4()),"confirm_identity":True})
+        row = {"id":"synthetic-reload-row","customer":"Synthetic legacy customer",
+               "concrete":"C25/30","date":"2028-02-29","time":"08:30",
+               "quantity":2.5,"status":"new","pumpType":"none","fraction":""}
+        source_url=self.base+"legacy-sources/"
+        draft_url=self.base+"legacy-draft/"
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch()
+            try:
+                page=browser.new_page()
+                page.set_default_timeout(15000)
+                page.goto(self.ui)
+                page.get_by_label("Uživatelské jméno").fill(self.owner.username)
+                page.get_by_label("Heslo",exact=True).fill(self.password)
+                page.get_by_role("button",name="Přihlásit se",exact=True).click()
+                orders=page.locator("section.crm").filter(has=page.get_by_role("heading",name="Objednávky",exact=True))
+                heading=orders.get_by_role("heading",name="Převod jediného řádku do rozpracované objednávky")
+                def open_backup(r,filename):
+                    backup={"version":3,"orders":[r],"tasks":[],"goals":[],"notes":[],
+                            "dailyNotes":{},"weeklyNotes":{},"weeklyChecklist":{}}
+                    orders.get_by_role("button",name="Zkontrolovat zálohu starého plánovače").click()
+                    orders.locator('input[type="file"]').set_input_files({
+                        "name":filename,"mimeType":"application/json","buffer":json.dumps(backup).encode()})
+                    orders.get_by_role("row").filter(has_text="Synthetic legacy customer").get_by_role("button",name="Prověřit přiřazení").click()
+                    mapping=orders.get_by_role("heading",name="Ruční přiřazení řádku 1",exact=True).locator("xpath=..")
+                    mapping.locator(":scope > form").get_by_role("combobox").select_option(value=str(self.plant.pk))
+                    mapping.get_by_label("Vyhledat zákazníka").fill("Synthetic browser customer")
+                    mapping.get_by_role("button",name="Hledat zákazníka").click()
+                    mapping.get_by_role("button",name="Synthetic browser customer",exact=False).click()
+                    mapping.get_by_label("Vyhledat beton").fill("BROWSER-C25")
+                    mapping.get_by_role("button",name="Hledat beton").click()
+                    mapping.get_by_role("button",name="BROWSER-C25 · Synthetic browser concrete").click()
+                    mapping.get_by_role("checkbox",name="Potvrzuji pouze kontrolu",exact=False).check()
+                    mapping.get_by_role("button",name="Prověřit cenu a možné duplicity").click()
+                    expect(mapping.get_by_role("heading",name="Výsledek kontroly")).to_be_visible()
+                    return mapping
+                open_backup(row,"synthetic-first.json")
+                transfer=heading.locator("xpath=..")
+                picker=transfer.get_by_role("heading",name="Zdroj původního plánovače").locator("xpath=..")
+                expect(picker.get_by_text(old_namespace,exact=False)).to_be_visible()
+                picker.get_by_role("button",name="Prověřit a registrovat tento zdroj").click()
+                expect(picker.get_by_text("Zachová se dřívější identifikátor: "+old_namespace,exact=True)).to_be_visible()
+                picker.get_by_label("Název zdroje (bez osobních údajů)").fill("AAA synthetic adopted source")
+                picker.get_by_label("Důvod registrace").fill("Synthetic adoption review")
+                picker.get_by_role("checkbox").check()
+                with page.expect_response(lambda r:r.url==source_url and r.request.method=="POST") as adopted:
+                    picker.get_by_role("button",name="Potvrdit registraci zdroje").click()
+                self.assertEqual(adopted.value.status,201)
+                self.assertEqual(adopted.value.request.post_data_json["existing_namespace"],old_namespace)
+                self.assertEqual(adopted.value.json()["namespace"],old_namespace)
+                select=picker.get_by_role("combobox")
+                expect(select).to_have_value(old_namespace)
+                self.assertEqual(self.counts(),(51,1,1,1,0,0,0,0))
+                self.assertEqual(self.db_read(lambda:LegacyDraftOrigin.objects.values().get(pk=old_origin.pk)),origin_before)
+                self.assertEqual(self.db_read(lambda:Order.objects.values().get(pk=old_order.pk)),order_before)
+                self.assertEqual(self.audit_count("order.legacy_source_registered"),51)
+                self.assertTrue(self.db_read(lambda:AuditEvent.objects.filter(
+                    action="order.legacy_source_registered",after__adopted_existing=True).exists()))
+                detail=page.request.get(self.base+str(old_order.pk)+"/").json()
+                self.assertEqual(detail["legacy_origin"]["source_label"],"AAA synthetic adopted source")
+                self.assertEqual(detail["legacy_origin"]["namespace"],old_namespace)
+                print("B04: adopted old namespace; immutable origin and order unchanged",flush=True)
+                def prepare_transfer(namespace):
+                    select.select_option(value=namespace)
+                    transfer.get_by_label("Ověřená adresa dodání").fill("Synthetic reviewed address")
+                    transfer.get_by_label("Důvod převodu",exact=False).fill("Synthetic reload review")
+                    transfer.get_by_role("checkbox",name="Ověřil/a jsem stabilní zdroj",exact=False).check()
+                    with page.expect_response(lambda r:r.url==draft_url and r.request.method=="POST") as response:
+                        transfer.get_by_role("button",name="Připravit náhled převodu").click()
+                    return response.value
+                prepared=prepare_transfer(old_namespace)
+                self.assertEqual(prepared.status,200)
+                save=transfer.get_by_role("button",name="Potvrdit vytvoření rozpracované objednávky")
+                expect(save).to_be_visible()
+                picker.get_by_role("button",name="Další zdroje").click()
+                expect(select).to_have_value("")
+                expect(select.locator("option")).to_have_count(2)
+                expect(save).to_have_count(0)
+                expect(transfer.get_by_role("checkbox",name="Ověřil/a jsem stabilní zdroj",exact=False)).not_to_be_checked()
+                picker.get_by_role("button",name="Předchozí zdroje").click()
+                expect(select).to_have_value("")
+                expect(select.locator("option")).to_have_count(51)
+                self.assertEqual(prepare_transfer(old_namespace).status,200)
+                expect(save).to_be_visible()
+                print("B05: registry pagination clears selection and stale preview",flush=True)
+                interrupted=[]
+                def lose_response(route):
+                    if route.request.method!="POST" or route.request.post_data_json.get("action")!="save":
+                        route.continue_()
+                        return
+                    response=route.fetch()
+                    interrupted.append((response.status,response.json(),route.request.post_data_json))
+                    route.abort("connectionreset")
+                page.route(draft_url,lose_response)
+                save.click()
+                expect(transfer.locator(":scope > [role=alert]")).to_be_visible()
+                self.assertEqual(len(interrupted),1)
+                status,result,payload=interrupted[0]
+                self.assertEqual(status,201)
+                self.assertEqual(self.counts(),(51,2,2,2,0,0,0,0))
+                page.unroute(draft_url,lose_response)
+                # The transient request key is deliberately lost. Recover using order detail.
+                page.reload()
+                open_backup(row,"synthetic-after-reload.json")
+                expect(heading).to_have_count(0)  # same-time order conflict
+                recovered=page.request.get(self.base+result["order_id"]+"/")
+                self.assertEqual(recovered.status,200)
+                self.assertEqual(recovered.json()["legacy_origin"]["namespace"],old_namespace)
+                self.assertEqual(recovered.json()["legacy_origin"]["source_key"],hashlib.sha256(row["id"].encode()).hexdigest())
+                # A changed term in another backup no longer matches the same-time candidate,
+                # but the stable source/row identity must still prevent a second transfer.
+                page.reload()
+                open_backup({**row,"time":"09:30"},"synthetic-changed-term.json")
+                duplicate=prepare_transfer(old_namespace)
+                self.assertEqual(duplicate.status,400)
+                expect(transfer.locator(":scope > [role=alert]")).to_contain_text("již byl převeden")
+                expect(save).to_have_count(0)
+                self.assertEqual(self.counts(),(51,2,2,2,0,0,0,0))
+                self.assertEqual(self.audit_count("order.legacy_draft_created"),1)
+                print("B11: reload loses request key; original and changed-term backups cannot create duplicates",flush=True)
+            finally:
+                browser.close()
+
