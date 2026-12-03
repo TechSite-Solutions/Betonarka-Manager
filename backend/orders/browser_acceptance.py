@@ -898,3 +898,94 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
             finally:
                 browser.close()
 
+    def test_o02b1_grade_review_in_browser(self):
+        from datetime import timedelta
+        from zoneinfo import ZoneInfo
+        from django.utils import timezone
+        from catalog.calculation import process
+        from orders.services import create_order, change_order
+        from transport.services import create_resource, create_trip
+
+        set_module(self.owner,self.org,"transport",True,"Synthetic grade review fixture")
+        day=(timezone.now().astimezone(ZoneInfo(self.plant.timezone)).date()+timedelta(days=2)).isoformat()
+        other=create_product(self.owner,self.org,{"sku":"BROWSER-C30","name":"Synthetic second concrete","category":"concrete","unit":"m3"})
+        service=create_product(self.owner,self.org,{"sku":"BROWSER-PUMP","name":"Synthetic pump service","category":"pump","unit":"hod"})
+        for p in (other,service):
+            revise_price(self.owner,self.org,p.pk,None,{"version":0,"unit_price":"1000","reason":"Synthetic grade price"})
+        customer2=create_customer(self.owner,self.org,{"kind":"company","name":"Synthetic second order customer"})
+        def planned(customer,lines,term):
+            data={"customer_id":str(customer.pk),"lines":lines,"mode":"default"}
+            reviewed=process(self.owner,self.org,data)
+            saved=process(self.owner,self.org,{**data,"action":"save",
+                "fingerprint":reviewed["fingerprint"],"request_id":str(uuid4())})
+            order=create_order(self.owner,self.org,{"calculation_id":saved["id"],
+                "plant_id":str(self.plant.pk),"scheduled_local":term,
+                "address":"Synthetic private grade address"})
+            return change_order(self.owner,self.org,order.pk,{"version":order.version,
+                "status":"planned","reason":"Synthetic plan"})
+        order=planned(self.customer,[{"product_id":str(self.product.pk),"quantity":"6"},
+            {"product_id":str(other.pk),"quantity":"10"},{"product_id":str(service.pk),"quantity":"2"}],day+"T08:30")
+        second=planned(customer2,[{"product_id":str(other.pk),"quantity":"3.5"}],day+"T11:00")
+        mixer=create_resource(self.owner,self.org,str(self.plant.pk),{
+            "code":"G-M","kind":"mixer","name":"Synthetic grade mixer","capacity_m3":"8"})
+        driver=create_resource(self.owner,self.org,str(self.plant.pk),{
+            "code":"G-D","kind":"driver","name":"Synthetic grade driver"})
+        create_trip(self.owner,self.org,str(self.plant.pk),{
+            "order_id":str(order.pk),"order_version":order.version,
+            "mixer_id":str(mixer.pk),"driver_id":str(driver.pk),"pump_id":"",
+            "quantity_m3":"8","starts_local":day+"T08:30","ends_local":day+"T10:00"})
+        type(other).objects.filter(pk=other.pk).update(name="Renamed synthetic grade")
+        before=(Trip.objects.count(),Order.objects.count(),Calculation.objects.count(),
+                AuditEvent.objects.count(),ProductionJob.objects.count(),MaterialReservation.objects.count(),Movement.objects.count())
+        url=self.ui+f"/api/v1/organizations/{self.org.pk}/transport/{self.plant.pk}/grade-review/"
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch()
+            try:
+                page=browser.new_page()
+                page.set_default_timeout(15000)
+                page.goto(self.ui)
+                page.get_by_label("Uživatelské jméno").fill(self.owner.username)
+                page.get_by_label("Heslo",exact=True).fill(self.password)
+                page.get_by_role("button",name="Přihlásit se",exact=True).click()
+                transport=page.get_by_role("heading",name="Doprava a čerpadla",exact=True).locator("xpath=..")
+                orders=transport.get_by_role("heading",name="Naplánované objednávky",exact=True).locator("xpath=..")
+                panel=transport.get_by_role("heading",name="Objednané druhy betonu",exact=True).locator("xpath=..")
+                def select_order(obj,customer):
+                    with page.expect_response(lambda r:r.url==url+"?order="+str(obj.pk) and r.request.method=="GET") as response:
+                        orders.get_by_role("button",name=customer.name,exact=False).click()
+                    self.assertEqual(response.value.status,200)
+                    return response.value.json()
+                result=select_order(order,self.customer)
+                self.assertEqual(result["unattributed"]["booked_m3"],"8.000")
+                self.assertEqual(result["unattributed"]["trip_count"],1)
+                self.assertFalse(result["grade_allocation_supported"])
+                self.assertNotIn("Synthetic private grade address",json.dumps(result))
+                self.assertNotIn("unit_price",json.dumps(result))
+                for sku,quantity in [("BROWSER-C25","6 m³"),("BROWSER-C30","10 m³")]:
+                    row=panel.get_by_role("row").filter(has_text=sku)
+                    expect(row).to_have_count(1)
+                    expect(row.get_by_role("cell").nth(0)).to_have_text(quantity)
+                    for n in (1,2,3):
+                        expect(row.get_by_role("cell").nth(n)).to_have_text("Neznámé")
+                expect(panel).to_contain_text("Synthetic second concrete")
+                expect(panel).not_to_contain_text("Renamed synthetic grade")
+                expect(panel).not_to_contain_text("BROWSER-PUMP")
+                expect(panel).to_contain_text("Jízdy bez přiřazeného druhu: 1")
+                expect(panel).to_contain_text("Rozděleno celkem: 8 m³")
+                selected=select_order(second,customer2)
+                self.assertEqual(selected["unattributed"]["trip_count"],0)
+                expect(panel.get_by_role("row").filter(has_text="BROWSER-C25")).to_have_count(0)
+                row=panel.get_by_role("row").filter(has_text="BROWSER-C30")
+                expect(row.get_by_role("cell").nth(0)).to_have_text("3,5 m³")
+                expect(row.get_by_role("cell").nth(1)).to_have_text("Neznámé")
+                expect(panel).to_contain_text("Jízdy bez přiřazeného druhu: 0")
+                select_order(order,self.customer)
+                expect(panel).to_contain_text("Jízdy bez přiřazeného druhu: 1")
+                expect(panel.get_by_role("row").filter(has_text="BROWSER-C25")).to_have_count(1)
+                self.assertEqual(self.db_read(lambda:(Trip.objects.count(),Order.objects.count(),
+                    Calculation.objects.count(),AuditEvent.objects.count(),ProductionJob.objects.count(),
+                    MaterialReservation.objects.count(),Movement.objects.count())),before)
+                print("O-02B.1: Czech grade review, immutable names, unknown values, service exclusion, order switch and read-only state checked",flush=True)
+            finally:
+                browser.close()
+
