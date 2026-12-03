@@ -1,4 +1,5 @@
 """Isolated synthetic Chromium acceptance. Explicit test label only; no production DB."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -10,6 +11,7 @@ from urllib.request import urlopen
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
+from django.db import connections
 from django.test import LiveServerTestCase, override_settings
 from playwright.sync_api import sync_playwright, expect
 from catalog.models import Calculation
@@ -78,9 +80,30 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
         revise_price(self.owner, self.org, self.product.pk, None, {"version":0, "unit_price":"3000", "reason":"Synthetic browser price"})
         self.base = self.ui + f"/api/v1/organizations/{self.org.pk}/orders/"
 
+    def db_read(self, operation):
+        # Playwright's sync API owns an asyncio loop on the browser thread.
+        # Use a normal synchronous DB connection in a separate worker; never
+        # disable Django's async-safety checks. Return materialized data only.
+        def worker():
+            try:
+                return operation()
+            finally:
+                connections.close_all()
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            return executor.submit(worker).result(timeout=30)
+
     def counts(self):
-        return tuple(model.objects.count() for model in
-            (LegacySource, Order, Calculation, LegacyDraftOrigin, Trip, ProductionJob, MaterialReservation, Movement))
+        return self.db_read(lambda: tuple(model.objects.count() for model in
+            (LegacySource, Order, Calculation, LegacyDraftOrigin, Trip, ProductionJob, MaterialReservation, Movement)))
+
+    def audit_count(self, action):
+        return self.db_read(lambda: AuditEvent.objects.filter(action=action).count())
+
+    def origin_state(self, order_id):
+        def read():
+            origin = LegacyDraftOrigin.objects.select_related("order").get(order_id=order_id)
+            return origin.order.status, str(origin.namespace), origin.source_key
+        return self.db_read(read)
 
     def test_registered_source_and_draft_interrupted_response_cancel(self):
         raw_id = "synthetic-private-row-id-B01"
@@ -139,7 +162,7 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 source = registration.value.json()
                 expect(picker.get_by_label("Registrovaný zdroj")).to_have_value(source["namespace"])
                 self.assertEqual(self.counts(), (1,0,0,0,0,0,0,0))
-                self.assertEqual(AuditEvent.objects.filter(action="order.legacy_source_registered").count(),1)
+                self.assertEqual(self.audit_count("order.legacy_source_registered"),1)
 
                 transfer.get_by_label("Ověřená adresa dodání").fill("Synthetic reviewed address")
                 transfer.get_by_label("Důvod převodu",exact=False).fill("Synthetic transfer review")
@@ -183,7 +206,7 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 self.assertEqual(retry.value.json(),result)
                 expect(transfer.get_by_role("status")).to_contain_text(result["order_id"])
                 self.assertEqual(self.counts(),(1,1,1,1,0,0,0,0))
-                self.assertEqual(AuditEvent.objects.filter(action="order.legacy_draft_created").count(),1)
+                self.assertEqual(self.audit_count("order.legacy_draft_created"),1)
                 self.assertFalse(any(raw_id in url+body or sentinel in url+body for url,body in outgoing))
 
                 page.reload()
@@ -201,11 +224,8 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 self.assertEqual(cancelled.value.json()["status"],"cancelled")
                 expect(detail.get_by_role("heading",name="Původ převedené objednávky")).to_be_visible()
                 expect(detail.get_by_text("Zdroj: Synthetic browser source",exact=True)).to_be_visible()
-                order = Order.objects.get(pk=result["order_id"])
-                origin = LegacyDraftOrigin.objects.get(order=order)
-                self.assertEqual(order.status,"cancelled")
-                self.assertEqual(str(origin.namespace),source["namespace"])
-                self.assertEqual(origin.source_key,digest)
+                self.assertEqual(self.origin_state(result["order_id"]),
+                                 ("cancelled", source["namespace"], digest))
                 # Same real authenticated browser session/CSRF; no synthetic login bypass.
                 csrf = next(c["value"] for c in page.context.cookies() if c["name"]=="csrftoken")
                 headers={"X-CSRFToken":csrf,"Origin":self.ui}
@@ -218,6 +238,6 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 new_preview["action"]="preview"
                 self.assertEqual(page.request.post(self.base+"legacy-draft/",data=new_preview,headers=headers).status,400)
                 self.assertEqual(self.counts(),(1,1,1,1,0,0,0,0))
-                self.assertEqual(AuditEvent.objects.filter(action="order.legacy_draft_created").count(),1)
+                self.assertEqual(self.audit_count("order.legacy_draft_created"),1)
             finally:
                 browser.close()
