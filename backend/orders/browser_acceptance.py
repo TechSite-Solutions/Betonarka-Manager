@@ -23,7 +23,13 @@ from transport.models import Trip
 from .models import LegacySource, LegacyDraftOrigin, Order
 
 
-@override_settings(SESSION_COOKIE_SECURE=False, CSRF_COOKIE_SECURE=False)
+# LiveServerTestCase wraps WSGI in static/media handlers even though Vite serves
+# the UI. Explicit string URL prefixes prevent urlparse(None) from returning
+# bytes paths, which cannot be compared to the decoded WSGI request path.
+@override_settings(
+    SESSION_COOKIE_SECURE=False, CSRF_COOKIE_SECURE=False,
+    STATIC_URL="/__browser_test_static__/", MEDIA_URL="/__browser_test_media__/",
+)
 class LegacyBrowserAcceptance(LiveServerTestCase):
     host = "127.0.0.1"
     ui = "http://127.0.0.1:5173"
