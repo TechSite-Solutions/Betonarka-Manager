@@ -1,6 +1,6 @@
 from uuid import uuid4
 from django.contrib.auth import get_user_model
-from django.test import TestCase,Client
+from django.test import TestCase,Client,TransactionTestCase
 from core.services import create_organization,create_plant,add_member,set_module
 from core.models import AuditEvent
 from crm.services import create_customer
@@ -656,4 +656,77 @@ class TransportTests(TestCase):
         self.assertEqual(review["grades"][0]["allocated_m3"],"8.000")
         self.assertIsNone(review["grades"][0]["remaining_m3"])
         self.assertIsNone(Trip.objects.get(pk=t["id"]).planned_product_id)
+
+class GradeAllocationTransactionTests(TransactionTestCase):
+    def setUp(self):
+        # Reuse the same isolated synthetic setup, but outside TestCase's
+        # wrapping transaction so independent PostgreSQL connections see it.
+        TransportTests.setUpTestData.__func__(type(self))
+        first=self.orders[0].calculation.snapshot["lines"][0]["product_id"]
+        other=create_product(self.owner,self.org,{"sku":"RACE-C30","name":"Synthetic race concrete","category":"concrete","unit":"m3"})
+        revise_price(self.owner,self.org,other.pk,None,{"version":0,"unit_price":"1000","reason":"Synthetic race price"})
+        data={"customer_id":str(self.orders[0].calculation.customer_id),"lines":[
+            {"product_id":first,"quantity":"6"},{"product_id":str(other.pk),"quantity":"10"}],"mode":"default"}
+        preview=process(self.owner,self.org,data)
+        calc=process(self.owner,self.org,{**data,"action":"save","fingerprint":preview["fingerprint"],"request_id":str(uuid4())})
+        order=create_order(self.owner,self.org,{"calculation_id":calc["id"],"plant_id":str(self.a.pk),
+            "scheduled_local":"2027-01-05T08:00","address":"Synthetic race address"})
+        self.order=change_order(self.owner,self.org,order.pk,{"version":1,"status":"planned","reason":"Synthetic race plan"})
+        self.first=first
+
+    def payload(self,mixer,driver):
+        return {"order_id":str(self.order.pk),"order_version":self.order.version,
+            "product_id":self.first,"mixer_id":str(self.resources[mixer].pk),
+            "driver_id":str(self.resources[driver].pk),"pump_id":"",
+            "starts_local":"2027-01-05T08:00","ends_local":"2027-01-05T10:00","quantity_m3":"4"}
+
+    def test_concurrent_distinct_resources_cannot_overbook_grade(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from django.db import connections, close_old_connections
+        from django.core.exceptions import ValidationError
+        from .services import create_trip
+        gate=Barrier(2)
+        def reserve(actor_id,payload):
+            close_old_connections()
+            try:
+                actor=get_user_model().objects.get(pk=actor_id)
+                gate.wait(timeout=15)
+                try:
+                    trip=create_trip(actor,self.org,str(self.a.pk),payload)
+                    return ("created",str(trip.pk))
+                except ValidationError as exc:
+                    return ("rejected",str(exc))
+            finally:
+                connections.close_all()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            one=pool.submit(reserve,self.owner.pk,self.payload("M1","D1"))
+            two=pool.submit(reserve,self.staff.pk,self.payload("M2","D2"))
+            results=[one.result(timeout=30),two.result(timeout=30)]
+        self.assertEqual(sorted(r[0] for r in results),["created","rejected"])
+        self.assertIn("objednaný objem tohoto druhu",next(r[1] for r in results if r[0]=="rejected"))
+        self.assertEqual(Trip.objects.filter(order=self.order).count(),1)
+        self.assertEqual(AuditEvent.objects.filter(action="transport.trip_created").count(),1)
+        self.assertEqual(str(Trip.objects.get(order=self.order).planned_product_id),self.first)
+
+    def test_upgrade_preserves_existing_unassigned_trip(self):
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+        from orders.services import schedule
+        # Only the disposable PostgreSQL test DB is migrated backwards.
+        old=("transport","0003_return_observation")
+        new=("transport","0004_trip_planned_product")
+        executor=MigrationExecutor(connection)
+        try:
+            executor.migrate([old])
+            historical=executor.loader.project_state([old]).apps.get_model("transport","Trip")
+            trip=historical.objects.create(order_id=self.order.pk,mixer_id=self.resources["M1"].pk,
+                driver_id=self.resources["D1"].pk,starts_at=schedule("2027-01-05T08:00",self.a),
+                ends_at=schedule("2027-01-05T10:00",self.a),quantity_m3="4.000",created_by_id=self.owner.pk)
+            original=historical.objects.values().get(pk=trip.pk)
+        finally:
+            MigrationExecutor(connection).migrate([new])
+        restored=Trip.objects.values().get(pk=trip.pk)
+        self.assertIsNone(restored.pop("planned_product_id"))
+        self.assertEqual(restored,original)
 

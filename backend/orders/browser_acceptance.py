@@ -990,3 +990,77 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
             finally:
                 browser.close()
 
+    def test_o02b3_explicit_grade_booking_in_browser(self):
+        from datetime import timedelta
+        from zoneinfo import ZoneInfo
+        from django.utils import timezone
+        from catalog.calculation import process
+        from orders.services import create_order, change_order
+        from transport.services import create_resource
+        set_module(self.owner,self.org,"transport",True,"Synthetic grade booking fixture")
+        day=(timezone.now().astimezone(ZoneInfo(self.plant.timezone)).date()+timedelta(days=2)).isoformat()
+        other=create_product(self.owner,self.org,{"sku":"BROWSER-C30","name":"Synthetic second concrete","category":"concrete","unit":"m3"})
+        revise_price(self.owner,self.org,other.pk,None,{"version":0,"unit_price":"1000","reason":"Synthetic grade price"})
+        data={"customer_id":str(self.customer.pk),"lines":[
+            {"product_id":str(self.product.pk),"quantity":"6"},{"product_id":str(other.pk),"quantity":"10"}],"mode":"default"}
+        preview=process(self.owner,self.org,data)
+        saved=process(self.owner,self.org,{**data,"action":"save","fingerprint":preview["fingerprint"],"request_id":str(uuid4())})
+        order=create_order(self.owner,self.org,{"calculation_id":saved["id"],"plant_id":str(self.plant.pk),
+            "scheduled_local":day+"T08:00","address":"Synthetic booking address"})
+        order=change_order(self.owner,self.org,order.pk,{"version":order.version,"status":"planned","reason":"Synthetic plan"})
+        mixer=create_resource(self.owner,self.org,str(self.plant.pk),{"code":"B-M","kind":"mixer","name":"Synthetic booking mixer","capacity_m3":"8"})
+        driver=create_resource(self.owner,self.org,str(self.plant.pk),{"code":"B-D","kind":"driver","name":"Synthetic booking driver"})
+        url=self.ui+f"/api/v1/organizations/{self.org.pk}/transport/{self.plant.pk}/trips/"
+        before=self.counts()
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch()
+            try:
+                page=browser.new_page()
+                page.set_default_timeout(15000)
+                page.goto(self.ui)
+                page.get_by_label("Uživatelské jméno").fill(self.owner.username)
+                page.get_by_label("Heslo",exact=True).fill(self.password)
+                page.get_by_role("button",name="Přihlásit se",exact=True).click()
+                transport=page.get_by_role("heading",name="Doprava a čerpadla",exact=True).locator("xpath=..")
+                orders=transport.get_by_role("heading",name="Naplánované objednávky",exact=True).locator("xpath=..")
+                orders.get_by_role("button",name=self.customer.name,exact=False).click()
+                form=orders.locator(":scope > form").filter(has=page.get_by_role("button",name="Rezervovat jízdu"))
+                grade=form.get_by_role("combobox").nth(0)
+                submit=form.get_by_role("button",name="Rezervovat jízdu")
+                expect(grade).to_be_enabled()
+                expect(grade).to_have_value("")
+                expect(submit).to_be_disabled()
+                grade.select_option(value=str(self.product.pk))
+                form.get_by_role("combobox").nth(1).select_option(value=str(mixer.pk))
+                form.get_by_role("combobox").nth(2).select_option(value=str(driver.pk))
+                panel=transport.get_by_role("heading",name="Objednané druhy betonu",exact=True).locator("xpath=..")
+                def book(product,qty,start,end,status):
+                    grade.select_option(value=str(product.pk))
+                    form.get_by_label("Množství betonu (m³)").fill(qty)
+                    form.get_by_label("Začátek rezervace").fill(day+"T"+start)
+                    form.get_by_label("Konec rezervace").fill(day+"T"+end)
+                    with page.expect_response(lambda r:r.url==url and r.request.method=="POST") as response:
+                        submit.click()
+                    self.assertEqual(response.value.status,status,response.value.text())
+                    self.assertEqual(response.value.request.post_data_json["product_id"],str(product.pk))
+                    return response.value.json()
+                book(self.product,"7","08:00","10:00",400)
+                expect(transport.get_by_role("alert").filter(has_text="objednaný objem tohoto druhu")).to_be_visible()
+                self.assertEqual(self.counts(),before)
+                first=book(self.product,"6","08:00","10:00",201)
+                self.assertEqual(first["planned_grade"]["product_id"],str(self.product.pk))
+                row=panel.get_by_role("row").filter(has_text="BROWSER-C25")
+                expect(row.get_by_role("cell").nth(3)).to_have_text("0 m³")
+                book(other,"8","10:00","12:00",201)
+                row=panel.get_by_role("row").filter(has_text="BROWSER-C30")
+                expect(row.get_by_role("cell").nth(3)).to_have_text("2 m³")
+                expect(orders.get_by_role("button",name="Zaznamenat potvrzení zákazníkem")).to_be_disabled()
+                book(other,"2","12:00","14:00",201)
+                expect(row.get_by_role("cell").nth(3)).to_have_text("0 m³")
+                expect(orders.get_by_role("button",name="Zaznamenat potvrzení zákazníkem")).to_be_enabled()
+                self.assertEqual(self.counts(),(*before[:4],before[4]+3,*before[5:]))
+                self.assertEqual(self.audit_count("transport.trip_created"),3)
+                print("O-02B.3: explicit grade selection, per-grade rejection, 6+8+2 reservations, remaining volume and confirmation eligibility checked",flush=True)
+            finally:
+                browser.close()
+
