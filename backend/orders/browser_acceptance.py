@@ -257,3 +257,128 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 print("B12/B14: cancellation, duplicate rejection and final DB counts checked", flush=True)
             finally:
                 browser.close()
+
+    def test_source_registration_interrupted_response_and_selection_reset(self):
+        # A distinct registered identity is available for testing source switching.
+        from .legacy_sources import register as register_source
+        alternate, _ = register_source(self.owner, self.org, {
+            "label":"Synthetic alternate source", "reason":"Synthetic fixture",
+            "existing_namespace":None, "request_id":str(uuid4()), "confirm_identity":True,
+        })
+        row = {"id":"synthetic-source-replay-row", "customer":"Synthetic legacy customer",
+               "concrete":"C25/30", "date":"2028-02-29", "time":"08:30",
+               "quantity":2.5, "status":"new", "pumpType":"none", "fraction":""}
+        backup = {"version":3, "orders":[row], "tasks":[], "goals":[], "notes":[],
+                  "dailyNotes":{}, "weeklyNotes":{}, "weeklyChecklist":{}}
+        source_url = self.base + "legacy-sources/"
+        draft_url = self.base + "legacy-draft/"
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            try:
+                page = browser.new_page()
+                page.set_default_timeout(15000)
+                page.goto(self.ui)
+                page.get_by_label("Uživatelské jméno").fill(self.owner.username)
+                page.get_by_label("Heslo",exact=True).fill(self.password)
+                page.get_by_role("button",name="Přihlásit se",exact=True).click()
+                orders = page.locator("section.crm").filter(has=page.get_by_role("heading",name="Objednávky",exact=True))
+                orders.get_by_role("button",name="Zkontrolovat zálohu starého plánovače").click()
+                orders.locator('input[type="file"]').set_input_files({
+                    "name":"synthetic-replay.json", "mimeType":"application/json",
+                    "buffer":json.dumps(backup).encode(),
+                })
+                orders.get_by_role("row").filter(has_text="Synthetic legacy customer").get_by_role("button",name="Prověřit přiřazení").click()
+                mapping = orders.get_by_role("heading",name="Ruční přiřazení řádku 1",exact=True).locator("xpath=..")
+                mapping.locator(":scope > form").get_by_role("combobox").select_option(value=str(self.plant.pk))
+                mapping.get_by_label("Vyhledat zákazníka").fill("Synthetic browser customer")
+                mapping.get_by_role("button",name="Hledat zákazníka").click()
+                mapping.get_by_role("button",name="Synthetic browser customer",exact=False).click()
+                mapping.get_by_label("Vyhledat beton").fill("BROWSER-C25")
+                mapping.get_by_role("button",name="Hledat beton").click()
+                mapping.get_by_role("button",name="BROWSER-C25 · Synthetic browser concrete").click()
+                mapping.get_by_role("checkbox",name="Potvrzuji pouze kontrolu",exact=False).check()
+                mapping.get_by_role("button",name="Prověřit cenu a možné duplicity").click()
+                transfer = orders.get_by_role("heading",name="Převod jediného řádku do rozpracované objednávky").locator("xpath=..")
+                picker = transfer.get_by_role("heading",name="Zdroj původního plánovače").locator("xpath=..")
+                picker.get_by_role("button",name="Registrovat jiný původní plánovač").click()
+                picker.get_by_label("Název zdroje (bez osobních údajů)").fill("Synthetic replay source")
+                picker.get_by_label("Důvod registrace").fill("Synthetic replay review")
+                submit = picker.get_by_role("button",name="Potvrdit registraci zdroje")
+                expect(submit).to_be_disabled()
+                picker.get_by_role("checkbox").check()
+                intercepted = []
+                def lose_registration(route):
+                    if route.request.method != "POST":
+                        route.continue_()
+                        return
+                    response = route.fetch()
+                    intercepted.append((response.status,response.json(),route.request.post_data_json))
+                    route.abort("connectionreset")
+                page.route(source_url,lose_registration)
+                submit.click()
+                expect(picker.get_by_role("alert")).to_be_visible()
+                expect(submit).to_be_enabled()
+                self.assertEqual(len(intercepted),1)
+                status,source,payload = intercepted[0]
+                self.assertEqual(status,201)
+                self.assertEqual(self.counts(),(2,0,0,0,0,0,0,0))
+                self.assertEqual(self.audit_count("order.legacy_source_registered"),2)
+                page.unroute(source_url,lose_registration)
+                with page.expect_response(lambda r:r.url==source_url and r.request.method=="POST") as retry:
+                    submit.click()
+                self.assertEqual(retry.value.status,200)
+                self.assertEqual(retry.value.request.post_data_json,payload)
+                self.assertEqual(retry.value.json(),source)
+                select = picker.get_by_role("combobox")
+                expect(select).to_have_value(source["namespace"])
+                # Same request ID with altered payload is not an exact replay.
+                csrf = next(c["value"] for c in page.context.cookies() if c["name"]=="csrftoken")
+                headers={"X-CSRFToken":csrf,"Origin":self.ui}
+                response = page.request.post(source_url,data={**payload,"reason":"Changed synthetic reason"},headers=headers)
+                self.assertEqual(response.status,400)
+                # A new request with a normalized duplicate name must fail via the UI.
+                picker.get_by_role("button",name="Registrovat jiný původní plánovač").click()
+                picker.get_by_label("Název zdroje (bez osobních údajů)").fill("  SYNTHETIC   REPLAY SOURCE  ")
+                picker.get_by_label("Důvod registrace").fill("Synthetic duplicate review")
+                picker.get_by_role("checkbox").check()
+                with page.expect_response(lambda r:r.url==source_url and r.request.method=="POST") as duplicate:
+                    submit.click()
+                self.assertEqual(duplicate.value.status,400)
+                expect(picker.get_by_role("alert")).to_contain_text("již registrován")
+                self.assertEqual(self.counts(),(2,0,0,0,0,0,0,0))
+                self.assertEqual(self.audit_count("order.legacy_source_registered"),2)
+                print("B03: registration lost response, exact replay and normalized duplicate checked",flush=True)
+                picker.get_by_role("button",name="Zpět k výběru").click()
+                select.select_option(value=source["namespace"])
+                transfer.get_by_label("Ověřená adresa dodání").fill("Synthetic reviewed address")
+                transfer.get_by_label("Důvod převodu",exact=False).fill("Synthetic source switch")
+                attestation = transfer.get_by_role("checkbox",name="Ověřil/a jsem stabilní zdroj",exact=False)
+                prepare = transfer.get_by_role("button",name="Připravit náhled převodu")
+                save = transfer.get_by_role("button",name="Potvrdit vytvoření rozpracované objednávky")
+                attestation.check()
+                with page.expect_response(lambda r:r.url==draft_url and r.request.method=="POST") as preview:
+                    prepare.click()
+                self.assertEqual(preview.value.status,200)
+                self.assertEqual(preview.value.request.post_data_json["namespace"],source["namespace"])
+                expect(save).to_be_visible()
+                select.select_option(value=alternate["namespace"])
+                expect(attestation).not_to_be_checked()
+                expect(prepare).to_be_disabled()
+                expect(save).to_have_count(0)
+                attestation.check()
+                with page.expect_response(lambda r:r.url==draft_url and r.request.method=="POST") as new_preview:
+                    prepare.click()
+                self.assertEqual(new_preview.value.status,200)
+                self.assertEqual(new_preview.value.request.post_data_json["namespace"],alternate["namespace"])
+                expect(save).to_be_visible()
+                picker.get_by_role("button",name="Obnovit zdroje").click()
+                expect(select).to_have_value("")
+                expect(attestation).not_to_be_checked()
+                expect(prepare).to_be_disabled()
+                expect(save).to_have_count(0)
+                self.assertEqual(self.counts(),(2,0,0,0,0,0,0,0))
+                self.assertEqual(self.audit_count("order.legacy_source_registered"),2)
+                print("B05 subset: source switch and refresh invalidate the reviewed transfer",flush=True)
+            finally:
+                browser.close()
+
