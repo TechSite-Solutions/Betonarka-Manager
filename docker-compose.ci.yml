@@ -1,0 +1,60 @@
+# Isolated synthetic validation only. Never use for a real deployment.
+# No host ports, no external volumes, no production secrets.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: betonarka
+      POSTGRES_USER: betonarka
+      POSTGRES_PASSWORD: ci-test-only
+    volumes:
+      - ci_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U betonarka -d betonarka"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  backend:
+    image: python:3.12-slim
+    working_dir: /work
+    volumes:
+      - ./backend:/source:ro
+    environment:
+      DJANGO_SECRET_KEY: ci-test-only-not-a-production-secret
+      DJANGO_DEBUG: "0"
+      POSTGRES_HOST: db
+      POSTGRES_PASSWORD: ci-test-only
+      POSTGRES_DB: betonarka
+      POSTGRES_USER: betonarka
+      PYTHONDONTWRITEBYTECODE: "1"
+      MAPY_API_KEY: ""
+      MFA_ENCRYPTION_KEY: ""
+    depends_on:
+      db:
+        condition: service_healthy
+    command:
+      - bash
+      - -euc
+      - |
+        cp -a /source/. /work/
+        pip install --no-cache-dir -r requirements.txt
+        python manage.py check
+        python manage.py migrate --noinput
+        python manage.py makemigrations --check --dry-run
+        python manage.py test config core crm catalog orders transport inventory production -v 2 --noinput
+  frontend:
+    image: node:22
+    working_dir: /work
+    volumes:
+      - ./frontend:/source:ro
+    command:
+      - bash
+      - -euo
+      - pipefail
+      - -c
+      - |
+        tar --exclude='./node_modules' --exclude='./dist' -C /source -cf - . | tar -xf -
+        if [ -f package-lock.json ]; then npm ci; else npm install; fi
+        npm run build
+volumes:
+  ci_db:
