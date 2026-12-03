@@ -16,7 +16,7 @@ from core import views, admin_views, invitation_views, account_views
 from crm import views as crm_views, commercial
 from catalog import views as catalog_views, calculation
 from orders import views as order_views, calendar as dispatch_calendar, planner_views, print_plan, preferences as planner_preferences, repeat as order_repeat, legacy_review, legacy_draft, legacy_sources
-from transport import views as transport_views, routing
+from transport import views as transport_views, routing, timeline
 from inventory import views as inventory_views, purchase_views, valuation_views
 from production import views as production_views, job_views, raw_waste_views
 
@@ -66,6 +66,7 @@ urlpatterns = [
     path("api/v1/organizations/<uuid:organization_id>/orders/<uuid:order_id>/repeat-suggestions/", order_repeat.view),
     path("api/v1/organizations/<uuid:organization_id>/orders/<uuid:order_id>/", order_views.order),
     path("api/v1/organizations/<uuid:organization_id>/transport/<uuid:plant_id>/route-preview/", routing.route_preview),
+    path("api/v1/organizations/<uuid:organization_id>/transport/<uuid:plant_id>/resource-schedule/", timeline.view),
     path("api/v1/organizations/<uuid:organization_id>/transport/<uuid:plant_id>/resources/", transport_views.resources),
     path("api/v1/organizations/<uuid:organization_id>/transport/<uuid:plant_id>/resources/<uuid:resource_id>/", transport_views.resource),
     path("api/v1/organizations/<uuid:organization_id>/transport/<uuid:plant_id>/trips/", transport_views.trips),

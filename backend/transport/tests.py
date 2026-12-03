@@ -484,3 +484,62 @@ class TransportTests(TestCase):
         self.assertFalse(self.client.get(url).json()["eligible"])
         self.assertEqual(self.post(url,{**data,"version":order.version,"address":"Another synthetic address"}).status_code,400)
         self.assertEqual(AuditEvent.objects.filter(action="order.delivery_changed").count(),1)
+
+    def test_daily_resource_schedule_plan_actual_and_open_trip(self):
+        from datetime import datetime, timezone
+        from unittest.mock import patch
+        self.client.force_login(self.owner)
+        ongoing=self.book(self.payload(start="2027-01-04T22:00",end="2027-01-04T23:00",qty="4"))
+        planned=self.book(self.payload(order=1,start="2027-01-05T23:00",end="2027-01-06T01:00",qty="4"))
+        cancelled=self.book(self.payload(order=1,mixer="M2",driver="D2",pump="P2",qty="4"))
+        self.assertEqual(self.post(self.base+"trips/"+cancelled["id"]+"/cancel/",{"version":cancelled["version"],"reason":"Synthetic release"}).status_code,200)
+        # Synthetic observed departure; no recorded return. The scheduled interval
+        # ended yesterday, so a planned-only query would hide this open trip.
+        Trip.objects.filter(pk=ongoing["id"]).update(departed_at=datetime(2027,1,4,21,30,tzinfo=timezone.utc),loaded_m3="4.000")
+        before=(Trip.objects.count(),AuditEvent.objects.count())
+        with patch("transport.timeline.timezone.now",return_value=datetime(2027,1,5,12,0,tzinfo=timezone.utc)):
+            response=self.client.get(self.base+"resource-schedule/",{"day":"2027-01-05"})
+            self.assertEqual(response.status_code,200,response.content)
+            data=response.json()
+            self.assertEqual(data["trip_count"],2)
+            self.assertEqual(data["from"],"2027-01-05T00:00:00+01:00")
+            by_code={r["code"]:r for r in data["resources"]}
+            for code in ("M1","D1","P1"):
+                rows={t["id"]:t for t in by_code[code]["trips"]}
+                self.assertEqual(set(rows),{ongoing["id"],planned["id"]})
+                self.assertFalse(rows[ongoing["id"]]["planned_overlap"])
+                self.assertTrue(rows[ongoing["id"]]["observed_overlap"])
+                self.assertTrue(rows[ongoing["id"]]["open_now"])
+                self.assertTrue(rows[ongoing["id"]]["planned_end_passed"])
+                self.assertTrue(rows[planned["id"]]["planned_overlap"])
+                self.assertFalse(rows[planned["id"]]["observed_overlap"])
+            self.assertEqual(by_code["M2"]["trips"],[])
+            self.assertEqual(self.client.get(self.base+"resource-schedule/",{"day":"2027-01-07"}).json()["trip_count"],1)
+            self.assertIn("no-store",response["Cache-Control"])
+        self.assertEqual((Trip.objects.count(),AuditEvent.objects.count()),before)
+
+    def test_daily_resource_schedule_scope_boundaries_and_limits(self):
+        from unittest.mock import patch
+        self.client.force_login(self.owner)
+        midnight=self.book(self.payload(start="2027-01-04T22:00",end="2027-01-05T00:00"))
+        self.assertEqual(self.client.get(self.base+"resource-schedule/",{"day":"2027-01-05"}).json()["trip_count"],0)
+        self.assertEqual(self.client.get(self.base+"resource-schedule/",{"day":"2027-01-04"}).json()["trip_count"],1)
+        dst=self.client.get(self.base+"resource-schedule/",{"day":"2027-03-28"}).json()
+        self.assertEqual(dst["from"],"2027-03-28T00:00:00+01:00")
+        self.assertEqual(dst["until_exclusive"],"2027-03-29T00:00:00+02:00")
+        for day in ("2027-02-30","2027-1-05","2200-01-01",""):
+            self.assertEqual(self.client.get(self.base+"resource-schedule/",{"day":day}).status_code,400)
+        with patch("transport.timeline.MAX_TRIPS",0):
+            self.assertEqual(self.client.get(self.base+"resource-schedule/",{"day":"2027-01-04"}).status_code,400)
+        with patch("transport.timeline.MAX_RESOURCES",1):
+            self.assertEqual(self.client.get(self.base+"resource-schedule/",{"day":"2027-01-04"}).status_code,400)
+        self.client.force_login(self.reader)
+        self.assertEqual(self.client.get(self.base+"resource-schedule/",{"day":"2027-01-05"}).status_code,200)
+        self.assertEqual(self.client.get(self.other_base+"resource-schedule/",{"day":"2027-01-05"}).status_code,403)
+        self.assertEqual(self.post(self.base+"resource-schedule/",{"day":"2027-01-05"}).status_code,405)
+        self.client.force_login(self.outside)
+        self.assertEqual(self.client.get(self.base+"resource-schedule/",{"day":"2027-01-05"}).status_code,404)
+        self.client.force_login(self.owner)
+        set_module(self.owner,self.org,"transport",False,"Synthetic module disabled")
+        self.assertEqual(self.client.get(self.base+"resource-schedule/",{"day":"2027-01-05"}).status_code,403)
+

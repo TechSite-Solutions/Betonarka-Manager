@@ -32,3 +32,5 @@ Baseline 2026-12-02. Sources: recovered project discussions (including “Пор
 Security invariants: public repository, synthetic fixtures only; no customer/employee actual data, contracts, price lists, reports, credentials, backups or tokens. See AGENTS and DECISIONS.
 
 Implementation trace for R-03/R-06/R-11/R-17: O-01E.3b provides source registration, origin inspection and retained identity after normal cancellation. This is a bounded engineering slice, not acceptance of bulk/historical migration or automatic rollback. See O-01E3B-IMPLEMENTATION and PROJECT_STATUS for observed validation.
+
+O-02A traces R-01/R-06/R-07/R-11: daily resource schedule separates plan and actual, includes unresolved trips, and does not infer availability. D-37 owner-approved legacy restriction deferral allows O-02; other operational/accounting policies remain open.

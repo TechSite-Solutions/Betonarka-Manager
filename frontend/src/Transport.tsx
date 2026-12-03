@@ -1,6 +1,7 @@
 import {useEffect,useState,type FormEvent} from "react";
 import "./customers.css";
 import {RoutePreview} from "./RoutePreview";
+import {ResourceSchedule} from "./ResourceSchedule";
 type Request=<T>(url:string,data?:object)=>Promise<T>;
 type Plant={id:string;name:string;timezone?:string};
 type Resource={id:string;kind:string;code:string;name:string;capacity_m3:string|null;boom_m:string|null;active:boolean;version:number};
@@ -86,6 +87,7 @@ function PlantTransport({organization,plant,permissions,request}:{organization:s
       {resource.kind==="mixer"&&<label>Kapacita (m³)<input required type="number" min=".001" max="9999.999" step=".001" disabled={busy} value={resource.capacity_m3} onChange={e=>setResource({...resource,capacity_m3:e.target.value})}/></label>}
       {resource.kind==="pump"&&<label>Délka výložníku (m)<input required type="number" min=".1" max="9999.9" step=".1" disabled={busy} value={resource.boom_m} onChange={e=>setResource({...resource,boom_m:e.target.value})}/></label>}<button disabled={busy}>Přidat zdroj</button>
     </form></details>}
+    {orderView&&<ResourceSchedule url={url+"resource-schedule/"} request={request} revision={revision} zone={plant.timezone??"Europe/Prague"}/>}
     {(plan||canConfirm)&&<section className="crm-notes"><h3>Naplánované objednávky</h3>
       <p>Vyberte objednávku pro rozdělení objemu na jízdy.</p>
       {orders?.orders.map(o=><button type="button" key={o.id} disabled={busy||!!returnDraft} className={"crm-person"+(selected?.id===o.id?" selected":"")} onClick={()=>select(o)}>{o.scheduled_local.replace("T"," ")} · {o.customer_name}</button>)}
