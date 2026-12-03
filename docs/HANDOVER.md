@@ -13,6 +13,11 @@ Repository TechSite-Solutions/Betonarka-Manager, branch feature/erp-foundation, 
 ## First unfinished task
 
 
+## 2026-12-03 — O-01E.3c dependency correction; browser gate pending
+At `4afdea87222832905815105fde6ed2dc0e6a8f4f`, [run 47095995214](https://github.com/TechSite-Solutions/Betonarka-Manager/actions/runs/47095995214) failed only in the browser job: pip reported no distribution for the incorrectly pinned Python package playwright==1.51.1 (job 144216978305). The browser test did not execute. Backend 161/161 (38.331s), isolated backend 161/161 (24.708s), frontend 6/6 in both environments, migrations and Compose jobs successful; isolated exits 0/0. Companion run 47095988867 also failed. Corrected the CI-only pin to playwright==1.65.3, a version explicitly listed as available by the failing pip log. This is a dependency-selection decision, not evidence that installation or browser execution succeeded. No application changes or new scenario coverage. Run the exact new SHA and inspect the browser job; O-01E.3c stays blocked until actual acceptance evidence, and additional matrix scenarios remain pending. No merge/deploy. Preserve main and gh-pages.
+
+
+
 ## 2026-12-03 — O-01E.3c browser harness implemented, evidence pending
 Baseline `f3d54aa2f1eaf7dc05cf55d84d4ff2d5e759c4fb`: [run 47092532098](https://github.com/TechSite-Solutions/Betonarka-Manager/actions/runs/47092532098) and 47092521904 both report success. Added a separate GitHub Actions Chromium job, explicit Django LiveServerTestCase with real PostgreSQL, Vite loopback-only test configuration, actual login/CSRF, synthetic backup, source registration, reviewed preview, lost response after server commit, identical retry, normal cancellation and duplicate rejection. DB counts assert no stock movement, production job, material reservation or trip. The test is a first bounded slice covering parts of B01/B02/B07/B09/B10/B12/B14; it does not cover all matrix rows. No observed browser execution at this checkpoint, no gate promotion. Run exact new-code CI and inspect browser log; fix failures before adding more scenarios. No application behavior changes, no production data, no merge/deploy. Playwright is a CI-only pinned dependency; ordinary frontend/backend dependencies and runtime remain unchanged.
 

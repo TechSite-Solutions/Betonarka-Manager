@@ -111,7 +111,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: pip install -r backend/requirements.txt playwright==1.51.1
+      - run: pip install -r backend/requirements.txt playwright==1.65.3
       - run: python -m playwright install --with-deps chromium
       - run: npm install --prefix frontend
       - name: Synthetic Chromium acceptance against Django and PostgreSQL
