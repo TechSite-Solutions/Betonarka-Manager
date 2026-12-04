@@ -5,7 +5,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Q, Sum
+from django.db.models import Q
 from core.models import Organization, ModuleState
 from core.services import require, require_plant_access, _audit
 from catalog.calculation import uuid_value
@@ -43,6 +43,8 @@ def trip_json(t,zone):
             "unexplained_m3":format(observation.discrepancy_m3-observation.quantity_m3,".3f"),"reference":observation.reference,
             "reason":observation.reason,"author":observation.author.username,"created_at":observation.created_at.isoformat(),
             "reconciliation_status":"pending"} if observation else None),"id":str(t.pk),"order_id":str(t.order_id),"customer_name":t.order.calculation.snapshot["customer_name"],
+        "order_version":t.order.version,"order_confirmed":t.order.confirmed_at is not None,
+        "mixer_id":str(t.mixer_id),"driver_id":str(t.driver_id),"pump_id":str(t.pump_id) if t.pump_id else None,
         "mixer":t.mixer.name,"driver":t.driver.name,"pump":t.pump.name if t.pump else None,
         "starts_local":t.starts_at.astimezone(zone).strftime("%Y-%m-%dT%H:%M"),
         "ends_local":t.ends_at.astimezone(zone).strftime("%Y-%m-%dT%H:%M"),
@@ -107,6 +109,42 @@ def change_resource(actor,org,plant_id,resource_id,data):
 def trip_rows(plant):
     return Trip.objects.filter(order__plant=plant).select_related("order__calculation","mixer","driver","pump","return_observation__author")
 
+def reservation_fields(order, plant, data, exclude_trip=None):
+    mixer=get_resource(plant,data.get("mixer_id"),Resource.Kind.MIXER)
+    driver=get_resource(plant,data.get("driver_id"),Resource.Kind.DRIVER)
+    pump=get_resource(plant,data["pump_id"],Resource.Kind.PUMP) if data.get("pump_id") else None
+    start=schedule(data.get("starts_local"),plant)
+    end=schedule(data.get("ends_local"),plant)
+    if end<=start or end-start>timedelta(days=2):
+        raise ValidationError("Rezervace musí trvat déle než nula a nejvýše 48 hodin.")
+    qty=decimal_value(data.get("quantity_m3"),r"[0-9]{1,4}(?:\.[0-9]{1,3})?")
+    if qty>mixer.capacity_m3:
+        raise ValidationError("Množství překračuje kapacitu autodomíchávače.")
+    active = Trip.objects.filter(order__plant=plant, cancelled=False).exclude(pk=exclude_trip)
+    conflict=Q(mixer=mixer)|Q(driver=driver)
+    if pump:
+        conflict|=Q(pump=pump)
+    if active.filter(returned_at__isnull=True,starts_at__lt=end,ends_at__gt=start).filter(conflict).exists():
+        raise ValidationError("Autodomíchávač, řidič nebo čerpadlo již má rezervaci v tomto čase.")
+    other_trips = list(order.trips.filter(cancelled=False).exclude(pk=exclude_trip))
+    if Decimal(progress(order, other_trips)["booked_m3"]) + qty > order_volume(order):
+        raise ValidationError("Součet jízd překračuje objednané množství betonu.")
+    product_id = select_grade(order, order.organization, data.get("product_id"), qty, other_trips)
+    return {
+        "mixer": mixer, "driver": driver, "pump": pump, "starts_at": start, "ends_at": end,
+        "quantity_m3": qty, "planned_product_id": uuid_value(product_id),
+    }
+
+
+def reservation_state(trip):
+    return {
+        "order_id": str(trip.order_id), "mixer_id": str(trip.mixer_id), "driver_id": str(trip.driver_id),
+        "pump_id": str(trip.pump_id) if trip.pump_id else None, "starts_at": trip.starts_at.isoformat(),
+        "ends_at": trip.ends_at.isoformat(), "quantity_m3": str(trip.quantity_m3),
+        "planned_product_id": str(trip.planned_product_id) if trip.planned_product_id else None,
+    }
+
+
 @transaction.atomic
 def create_trip(actor,org,plant_id,data):
     org=Organization.objects.select_for_update().get(pk=org.pk)
@@ -120,31 +158,52 @@ def create_trip(actor,org,plant_id,data):
         raise ValidationError("Rezervovat lze jen interně naplánovanou objednávku.")
     if type(data.get("order_version")) is not int or data["order_version"]!=order.version:
         raise ValidationError("Objednávka byla změněna. Obnovte seznam.")
-    mixer=get_resource(plant,data.get("mixer_id"),Resource.Kind.MIXER)
-    driver=get_resource(plant,data.get("driver_id"),Resource.Kind.DRIVER)
-    pump=get_resource(plant,data["pump_id"],Resource.Kind.PUMP) if data.get("pump_id") else None
-    start=schedule(data.get("starts_local"),plant)
-    end=schedule(data.get("ends_local"),plant)
-    if end<=start or end-start>timedelta(days=2):
-        raise ValidationError("Rezervace musí trvat déle než nula a nejvýše 48 hodin.")
-    qty=decimal_value(data.get("quantity_m3"),r"[0-9]{1,4}(?:\.[0-9]{1,3})?")
-    if qty>mixer.capacity_m3:
-        raise ValidationError("Množství překračuje kapacitu autodomíchávače.")
-    active=trip_rows(plant).filter(cancelled=False)
-    conflict=Q(mixer=mixer)|Q(driver=driver)
-    if pump:
-        conflict|=Q(pump=pump)
-    if active.filter(returned_at__isnull=True,starts_at__lt=end,ends_at__gt=start).filter(conflict).exists():
-        raise ValidationError("Autodomíchávač, řidič nebo čerpadlo již má rezervaci v tomto čase.")
-    booked=Decimal(progress(order)["booked_m3"])
-    if booked+qty>order_volume(order):
-        raise ValidationError("Součet jízd překračuje objednané množství betonu.")
-    product_id=select_grade(order,org,data.get("product_id"),qty)
-    t=Trip.objects.create(order=order,planned_product_id=product_id,mixer=mixer,driver=driver,pump=pump,starts_at=start,ends_at=end,quantity_m3=qty,created_by=actor)
-    _audit(org,actor,"transport.trip_created",t,after={"order_id":str(order.pk),"mixer_id":str(mixer.pk),
-        "driver_id":str(driver.pk),"pump_id":str(pump.pk) if pump else None,"starts_at":start.isoformat(),
-        "ends_at":end.isoformat(),"quantity_m3":str(qty),"planned_product_id":product_id})
-    return t
+    fields = reservation_fields(order, plant, data)
+    trip = Trip.objects.create(order=order, created_by=actor, **fields)
+    _audit(org, actor, "transport.trip_created", trip, after=reservation_state(trip))
+    return trip
+
+
+@transaction.atomic
+def edit_trip(actor, org, plant_id, trip_id, data):
+    org = Organization.objects.select_for_update().get(pk=org.pk)
+    authorize(actor, org, "transport.plan")
+    require(actor, org, "orders.plan")
+    require(actor, org, "orders.view")
+    plant = require_plant_access(actor, org, plant_id)
+    trip = trip_rows(plant).filter(pk=trip_id).first()
+    if trip is None:
+        raise Trip.DoesNotExist()
+    order = get_order(actor, org, trip.order_id, lock=True)
+    if type(data.get("version")) is not int or data["version"] != trip.version:
+        raise ValidationError("Jízda byla změněna. Obnovte seznam.")
+    if type(data.get("order_version")) is not int or data["order_version"] != order.version:
+        raise ValidationError("Objednávka byla změněna. Obnovte seznam.")
+    if stage(trip) != "reserved" or order.status != Order.Status.PLANNED:
+        raise ValidationError("Upravit lze pouze dosud nevypravenou rezervaci naplánované objednávky.")
+    if "order_id" in data:
+        raise ValidationError("Objednávku jízdy nelze změnit.")
+    reason = text_field(data, "reason", 500, True)
+    if not data.get("product_id"):
+        raise ValidationError("Vyberte druh betonu pro jízdu.")
+    if order.confirmed_at is not None:
+        proposed_grade = uuid_value(data["product_id"])
+        proposed_quantity = decimal_value(data.get("quantity_m3"), r"[0-9]{1,4}(?:\.[0-9]{1,3})?")
+        if proposed_grade != trip.planned_product_id or proposed_quantity != trip.quantity_m3:
+            raise ValidationError("Pro změnu druhu nebo objemu betonu nejprve odvolejte potvrzení objednávky.")
+    fields = reservation_fields(order, plant, data, exclude_trip=trip.pk)
+    if all(getattr(trip, key) == value for key, value in fields.items()):
+        raise ValidationError("Rezervace se nezměnila.")
+    before = {**reservation_state(trip), "version": trip.version}
+    trip.order = order
+    for key, value in fields.items():
+        setattr(trip, key, value)
+    trip.version += 1
+    trip.save(update_fields=[*fields, "version"])
+    _audit(org, actor, "transport.trip_changed", trip, before=before,
+        after={**reservation_state(trip), "version": trip.version}, reason=reason)
+    return trip
+
 
 @transaction.atomic
 def cancel_trip(actor,org,plant_id,trip_id,data):

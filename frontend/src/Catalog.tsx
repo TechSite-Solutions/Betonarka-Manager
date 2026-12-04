@@ -72,6 +72,7 @@ export function Catalog({organization,permissions,modules,request}:{organization
   const individual=priceRead&&modules.includes("crm")&&permissions.includes("crm.view")&&permissions.includes("crm.terms.view");
   const [query,setQuery]=useState("");
   const [archived,setArchived]=useState(false);
+  const [category,setCategory]=useState("");
   const [page,setPage]=useState(1);
   const [rows,setRows]=useState<ProductPage|null>(null);
   const [selected,setSelected]=useState("");
@@ -84,10 +85,10 @@ export function Catalog({organization,permissions,modules,request}:{organization
   const [error,setError]=useState("");
   useEffect(()=>{
     let cancelled=false;setRows(null);
-    request<ProductPage>(base+"?"+new URLSearchParams({q:query,page:String(page),archived:archived?"1":"0"})).then(v=>{if(!cancelled)setRows(v);})
+    request<ProductPage>(base+"?"+new URLSearchParams({q:query,page:String(page),archived:archived?"1":"0",category})).then(v=>{if(!cancelled)setRows(v);})
       .catch(e=>{if(!cancelled)setError(e instanceof Error?e.message:"Produkty nelze načíst.");});
     return()=>{cancelled=true;};
-  },[base,query,page,archived,revision]);
+  },[base,query,page,archived,category,revision]);
   useEffect(()=>{
     let cancelled=false;setDetail(null);
     if(selected)request<Product>(base+selected+"/").then(v=>{if(!cancelled)setDetail(v);})
@@ -104,6 +105,9 @@ export function Catalog({organization,permissions,modules,request}:{organization
     {write&&<button disabled={busy} onClick={()=>{setDraft({id:"",sku:"",name:"",category:"concrete",unit:"m3",active:true,version:0});setReason("");setError("");}}>+ Nový produkt</button>}</header>
     {error&&<p className="crm-error" role="alert">{error}</p>}
     <div className="crm-layout"><aside className="crm-directory"><label>Hledat produkt<input type="search" value={query} onChange={e=>{setQuery(e.target.value);setPage(1);}} placeholder="Název nebo kód"/></label>
+      <label>Kategorie produktů<select value={category} onChange={event=>{setCategory(event.target.value);setPage(1);}}>
+        <option value="">Všechny kategorie</option>{Object.entries(categories).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+      </select></label>
       <label className="crm-inline"><input type="checkbox" checked={archived} onChange={e=>{setArchived(e.target.checked);setPage(1);}}/> Včetně archivovaných</label>
       {rows===null?<p>Načítání…</p>:rows.products.length===0?<p>Žádné produkty.</p>:rows.products.map(p=><button className={"crm-person"+(selected===p.id?" selected":"")} key={p.id} disabled={busy} onClick={()=>{setSelected(p.id);setDraft(null);setError("");}}><span><strong>{p.name}</strong><small>{p.sku} · {categories[p.category]} · {units[p.unit]}{!p.active?" · Archivováno":""}</small></span></button>)}
       <div className="crm-pages"><button disabled={page<=1||busy} onClick={()=>setPage(n=>n-1)}>Předchozí</button><span>{page}</span><button disabled={!rows?.has_next||busy} onClick={()=>setPage(n=>n+1)}>Další</button></div>

@@ -1,5 +1,11 @@
 # Independent development roadmap
 
+The ERP week and day calendars show hourly rows from 06:00 through 18:00. Order cards show their exact delivery time and grow only in their own column. Later entries extend the relevant column. See [testing evidence](TESTING.md).
+
+The ERP planner adds schedule-only quick moves and a review before committing a dragged order. External pump confirmation is explicit and versioned, with a separate delivery note and automatic return to pending when the supplier booking details change. See [testing evidence](TESTING.md).
+
+Order history now compares recorded delivery times, status, customer confirmation, and structured concrete delivery options. Older delivery events only list fields when no values were recorded. Address, contact and note values remain redacted. See [testing evidence](TESTING.md).
+
 No deadlines or percentage invented. Status: IMPLEMENTED = code exists; VERIFIED = observed specified test evidence at recorded SHA, not production acceptance; BLOCKED = required gate not observed; PLANNED = not accepted. Read PROJECT_STATUS first. Existing historical phase labels retained; new task IDs below organize future work without claiming prior approval of exact sequencing.
 
 | Task | Status | Scope and acceptance gate | Dependencies |
@@ -28,6 +34,24 @@ No deadlines or percentage invented. Status: IMPLEMENTED = code exists; VERIFIED
 | P-01 | PLANNED | Owner-authorized private pilot with accepted scope, training, data migration and verified rollback; no auto-deploy | S-02, sign-offs for enabled modules |
 
 ## Execution order
+
+The order editor offers one save action for routine edits and keeps explicit reasons for status changes and the dedicated role for customer confirmation.
+
+The order dialog presents audit history as readable Czech action, time and author entries.
+
+The weekly planning board now supports the published demo's core dispatch workflows with plant-scoped notes, checklist state, quick completion and overdue-task rollover in ERP.
+
+The new-order form groups the concrete options with the class and quantity.
+
+The authenticated ERP uses one workspace style across routes. Catalog category filters and the concrete picker are applied before pagination, including for the larger local supplier catalog.
+
+The order workflow now follows the demo's open, review, edit and move dialogs. The quick concrete form records a draft and its reviewed calculation atomically. ERP cancellation and scope checks apply. The plan, order search, daily view and notes share the existing ERP records.
+
+The demo-style ERP planning view passed local desktop, narrow-screen and browser checks using the existing order editor and planner-item permissions. See [Testing](TESTING.md).
+
+The sign-in screen, workspace navigation and first-run guidance passed local frontend and browser checks. They use the existing organization, plant and module data.
+
+O-02B.3 is verified at the GitHub baseline. O-02C predeparture reservation editing is implemented and verified locally, including conflict handling and the stale reload workflow. The Windows WSL Docker startup and isolated Compose checks passed. Exact-source GitHub CI remains open. See the [bounded design](O-02-DESIGN.md#o-02c--next-bounded-implementation).
 
 ## 2026-12-03 — O-02B.3 core acceptance VERIFIED; final grade UX and coverage refinement
 Exact tested SHA `60eda06156bb1d905ada43e87e39427a6c02bc8c`: [run 47129077217](https://github.com/TechSite-Solutions/Betonarka-Manager/actions/runs/47129077217) and [run 47129065270](https://github.com/TechSite-Solutions/Betonarka-Manager/actions/runs/47129065270) completed SUCCESS all four jobs. Native 169/169 in 34.172s (job 144333493706), isolated 169/169 in 26.851s (job 144333494145), six parser tests per build, Compose exits 0/0. Chromium 7/7 in 35.251s (job 144333493935) and 30.788s (job 144333445094), both B.3 booking markers; observed concurrent distinct-resource grade cap and actual upgrade with historical record preserved. Added one-click quantity suggestion (minimum of current selected-grade remaining, aggregate remaining and selected mixer capacity, in integer thousandths), per-grade remaining hint, revision-scoped grade data and same-order refresh; no automatic booking or capacity/availability guarantee. Extended existing grade booking tests, not new redundant browser methods: foreign/nonconcrete/reader denial, partial delivery reopens only the affected grade, and browser suggestion 6, 8, 2 with no writes before submit. Expected 169 backend, 7 browser; exact new-code CI pending. No new migration, no production/stock/finance changes. O-02C design prepared below; implement only after this final B.3 checkpoint is green. Preserve main and gh-pages; no merge/deploy.

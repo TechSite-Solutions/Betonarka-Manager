@@ -1,5 +1,11 @@
 # Vývoj ERP — Phase 0 / Phase 1A / Phase 1B / Phase 1C / Phase 1D / Phase 1E
 
+Denní a týdenní plán má hodinové řádky od 06:00 do 18:00. Přesný čas je na kartě objednávky. Obsazený řádek se rozšiřuje pouze ve sloupci daného dne. Další termíny po 18:00 přibývají podle uložených objednávek a úkolů.
+
+Rychlý přesun a přetažení v denním či týdenním plánu vyžaduje potvrzení nového termínu. Čerpadlo od dodavatele má samostatnou poznámku a potvrzení ve vybrané objednávce. Termín, adresa, typ nebo délka ramene po změně vyžadují nové potvrzení dodavatele. Databáze potřebuje migraci orders.0009_pump_confirmation.
+
+Historie objednávky porovnává původní a nové hodnoty termínu, stavu a potvrzení. U nových změn dodání zaznamenává také frakci, čerpadlo a délku ramene. Textové údaje zákazníka a poznámky zůstávají v auditu skryté.
+
 ## Lokální spuštění (pouze vývoj)
 Původní plánovač spustíte beze změny podle README.md. ERP je samostatný experimentální projekt na větvi feature/erp-foundation.
 
@@ -21,6 +27,20 @@ docker compose --env-file .env.erp -f docker-compose.erp.yml exec frontend npm r
 docker compose --env-file .env.erp -f docker-compose.erp.yml down
 ```
 Příkaz down bez -v zachovává databázový svazek. Neodstraňujte data příkazem down -v bez zálohy.
+
+### Windows s odděleným diskem WSL 2
+
+Na připravené pracovní stanici spouští ERP soubor `%LOCALAPPDATA%\Betonarka-Manager-Docker\Start-Betonarka-Docker.cmd`. Web je dostupný na http://127.0.0.1:5175/ a kontrola stavu na http://127.0.0.1:5175/api/v1/health/.
+
+Distribuce WSL `Betonarka-Manager-Docker` má vlastní Docker Engine a dynamický soubor `ext4.vhdx` v témže adresáři. Zdrojové soubory se připojují z pracovní kopie na disku D. PostgreSQL používá lokální svazek `betonarka-manager_erp_db` uvnitř VHDX. Samostatná databáze byla inicializována migracemi Django.
+
+### Fotografie na přihlašovací stránce
+
+Soubor `frontend/public/concrete-plant.webp` je zmenšený pro web a pochází z vestavěného nástroje ImageGen. Původní zadání je uvedeno pro reprodukovatelnost.
+
+```text
+Use case: photorealistic-natural. Asset type: vertical editorial photograph for the right side of a Czech concrete plant ERP login. Modern Central European ready-mix batching plant at dawn, unbranded white concrete mixer truck angled toward the viewer in the lower middle of the frame on a damp yard, grey steel silos and elevated conveyor rising behind it, subtle dark evergreen surroundings, concrete and muted teal-grey tones, small pools of warm industrial light, photographic realism and crisp textures. Portrait 4:5 framing with room around the central truck and silos for responsive cropping. No people, no text, no legible license plates, no logos, no watermark.
+```
 
 ## Stav Phase 1A
 - Custom Django user, organization, plant, organization-wide membership and explicit grants; owner-protected mutations, audit records, and module state storage.

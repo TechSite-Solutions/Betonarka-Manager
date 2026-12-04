@@ -105,6 +105,357 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
             return origin.order.status, str(origin.namespace), origin.source_key
         return self.db_read(read)
 
+    def open_workspace(self, page, label):
+        navigation = page.get_by_role("navigation", name="Hlavní navigace")
+        navigation.get_by_role("link", name=label, exact=True).click()
+
+    def test_week_board_uses_day_columns_and_live_notes(self):
+        from catalog.calculation import process
+        from orders.planner_notes import create as create_note
+        from orders.services import create_order
+
+        set_module(self.owner, self.org, "dispatch", True, "Synthetic calendar fixture")
+        set_module(self.owner, self.org, "production", True, "Synthetic workspace fixture")
+        monday = "2027-01-04"
+        saturday = "2027-01-09"
+        values = {
+            "customer_id": str(self.customer.pk),
+            "lines": [{"product_id": str(self.product.pk), "quantity": "8.5"}],
+            "mode": "default",
+        }
+        preview = process(self.owner, self.org, values)
+        calculation = process(self.owner, self.org, {**values, "action": "save",
+            "fingerprint": preview["fingerprint"], "request_id": str(uuid4())})
+        create_order(self.owner, self.org, {"calculation_id": calculation["id"],
+            "plant_id": str(self.plant.pk), "scheduled_local": monday + "T08:30", "address": "Synthetic Monday site"})
+        second_calculation = process(self.owner, self.org, {**values, "action": "save",
+            "fingerprint": preview["fingerprint"], "request_id": str(uuid4())})
+        create_order(self.owner, self.org, {"calculation_id": second_calculation["id"],
+            "plant_id": str(self.plant.pk), "scheduled_local": monday + "T08:45", "address": "Synthetic second site"})
+        weekend_calc = process(self.owner, self.org, {**values, "action": "save",
+            "fingerprint": preview["fingerprint"], "request_id": str(uuid4())})
+        create_order(self.owner, self.org, {"calculation_id": weekend_calc["id"],
+            "plant_id": str(self.plant.pk), "scheduled_local": saturday + "T15:15", "address": "Synthetic Saturday site"})
+        new_customer = create_customer(self.owner, self.org, {"kind": "company", "name": "Synthetic late delivery"})
+        spare_values = {**values, "customer_id": str(new_customer.pk)}
+        spare_preview = process(self.owner, self.org, spare_values)
+        process(self.owner, self.org, {**spare_values, "action": "save",
+            "fingerprint": spare_preview["fingerprint"], "request_id": str(uuid4())})
+        create_note(self.owner, self.org, self.plant.pk, {"day": monday, "kind": "note", "priority": "urgent",
+            "text": "Synthetic important note", "request_id": str(uuid4())})
+        create_note(self.owner, self.org, self.plant.pk, {"day": saturday, "kind": "note", "priority": "normal",
+            "text": "Synthetic Saturday note", "request_id": str(uuid4())})
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            try:
+                page = browser.new_page(viewport={"width": 1500, "height": 900})
+                page.set_default_timeout(15000)
+                page.goto(self.ui)
+                page.get_by_label("Uživatelské jméno").fill(self.owner.username)
+                page.get_by_label("Heslo", exact=True).fill(self.password)
+                page.get_by_role("button", name="Přihlásit se", exact=True).click()
+                expect(page.get_by_role("heading", name="Plán betonárky", exact=True)).to_be_visible(timeout=20000)
+                expect(page.get_by_role("heading", name="Objednávky", exact=True)).to_be_hidden()
+                sidebar = page.locator(".erp-sidebar")
+                shell_style = "(rail) => [rail.offsetWidth, getComputedStyle(rail).backgroundColor, rail.querySelector('.erp-brand').textContent]"
+                planner_shell = sidebar.evaluate(shell_style)
+                self.assertEqual(planner_shell, [188, "rgb(248, 250, 248)", "✦Betonárka"])
+                page.get_by_text("Nastavení plánu", exact=True).click()
+                page.get_by_label("Datum", exact=True).fill(monday)
+                page.get_by_text("Nastavení plánu", exact=True).click()
+                week = page.get_by_role("region", name="Týdenní plán", exact=True)
+                first = week.locator(f'[data-day="{monday}"][data-slot="08:00"]')
+                weekend = week.locator(f'[data-day="{saturday}"][data-slot="15:00"]')
+                expect(week.locator('[data-slot="08:30"]')).to_have_count(0)
+                expect(first.locator(".dispatch-order-heading time")).to_have_text(["08:30","08:45"])
+                expect(first.locator(".dispatch-slot-header time")).to_have_count(0)
+                self.assertTrue(first.locator(".dispatch-slot-entries").evaluate("""container => {
+                    const last = container.lastElementChild.getBoundingClientRect();
+                    const bounds = container.getBoundingClientRect();
+                    return getComputedStyle(container).overflowY === "visible" && last.bottom <= bounds.bottom;
+                }"""))
+                expect(weekend.get_by_role("button", name=self.customer.name, exact=False)).to_be_visible()
+                expect(week.locator(".dispatch-column")).to_have_count(7)
+                expect(weekend.locator("..").locator(".dispatch-time-slot")).to_have_count(13)
+                expect(week.locator('[data-slot="18:00"]')).to_have_count(7)
+                expect(week.locator('[data-slot="18:30"]')).to_have_count(0)
+                occupied, *empty = week.locator('[data-slot="08:00"]').evaluate_all(
+                    "cells => cells.slice(0, 5).map(cell => cell.getBoundingClientRect().height)")
+                self.assertGreater(occupied, empty[0])
+                self.assertEqual(len(set(empty)), 1, empty)
+                expect(week.locator('[data-slot="09:00"]').first.locator(".dispatch-slot-header time")).to_have_text("09:00")
+                expect(week.get_by_role("heading", name="Velmi důležité", exact=True)).to_be_visible()
+                expect(week.get_by_text("Synthetic important note", exact=True)).to_be_visible()
+                expect(week.get_by_text("Synthetic Saturday note", exact=True)).to_be_visible()
+
+                board_url=self.base.replace("orders/","dispatch/"+str(self.plant.pk)+"/planner-board/")
+                def autosave(field, value):
+                    with page.expect_response(lambda response: response.url==board_url
+                            and response.request.method=="POST") as saved:
+                        field.fill(value)
+                    self.assertEqual(saved.value.status,200,saved.value.text())
+                    self.assertEqual(saved.value.json()["text"],value)
+
+                weekly_task=week.get_by_role("textbox",name="Úkol týdne 1",exact=True)
+                autosave(weekly_task,"Synthetic checklist item")
+                weekly_done=week.get_by_role("checkbox",name="Úkol týdne splněn 1",exact=True)
+                with page.expect_response(lambda response: response.url==board_url
+                        and response.request.method=="POST") as saved:
+                    weekly_done.check()
+                self.assertTrue(saved.value.json()["done"])
+                daily_note=week.get_by_role("textbox",name="Poznámky na den "+saturday,exact=True)
+                autosave(daily_note,"Synthetic editable day note")
+                important=week.get_by_role("textbox",name="Velmi důležité pro tento týden",exact=True)
+                autosave(important,"Synthetic editable weekly note")
+
+                first.get_by_role("button", name="Nový úkol "+monday+" 08:00", exact=True).click()
+                editor = page.get_by_role("dialog",name="Nový úkol")
+                expect(editor.get_by_label("Čas úkolu")).to_have_value("08:00")
+                editor.get_by_role("textbox",name="Název úkolu",exact=True).fill("Synthetic quick task")
+                editor.get_by_role("textbox",name="Podrobnosti",exact=True).fill("Synthetic task details")
+                editor.get_by_role("combobox",name="Barevné označení",exact=True).select_option("green")
+                editor.get_by_role("button", name="Uložit", exact=True).click()
+                expect(first.locator(".dispatch-task-card")).to_have_class("dispatch-task-card task-green")
+                checkbox = first.get_by_role("checkbox", name="Splněno: Synthetic quick task", exact=True)
+                expect(checkbox).not_to_be_checked()
+                checkbox.click()
+                expect(checkbox).to_be_checked()
+                self.assertEqual(page.get_by_role("dialog").count(),0)
+                first.get_by_role("button",name="Synthetic quick task",exact=True).click()
+                expect(page.get_by_role("dialog",name="Úkol",exact=True)).to_contain_text("Synthetic task details")
+                page.keyboard.press("Escape")
+
+                outside = week.locator(f'[data-date="{saturday}"] .dispatch-outside')
+                outside.get_by_role("button",name="Přidat úkol bez času "+saturday).click()
+                editor = page.get_by_role("dialog",name="Nový úkol")
+                expect(editor.get_by_label("Čas úkolu")).to_have_value("")
+                editor.get_by_role("textbox",name="Název úkolu",exact=True).fill("Synthetic anytime task")
+                editor.get_by_role("button",name="Uložit",exact=True).click()
+                anytime=outside.get_by_role("button",name="Synthetic anytime task",exact=True)
+                expect(anytime).to_be_visible()
+                anytime.click()
+                page.get_by_role("dialog",name="Úkol",exact=True).get_by_role("button",name="Na další den",exact=True).click()
+                expect(week.locator('[data-date="2027-01-10"] .dispatch-outside')
+                    .get_by_role("button",name="Synthetic anytime task",exact=True)).to_be_visible()
+
+                outside.get_by_role("button",name="Nová objednávka mimo rozvrh "+saturday).click()
+                empty_order=page.get_by_role("dialog",name="Nová objednávka betonu",exact=True)
+                expect(empty_order.get_by_label("Datum dodávky")).to_have_value(saturday)
+                expect(empty_order.get_by_label("Čas dodávky")).to_have_value("")
+                page.keyboard.press("Escape")
+                expect(weekly_task).to_have_value("Synthetic checklist item")
+                expect(weekly_done).to_be_checked()
+                expect(daily_note).to_have_value("Synthetic editable day note")
+                expect(important).to_have_value("Synthetic editable weekly note")
+
+                page.set_viewport_size({"width": 390, "height": 844})
+                assert page.evaluate("document.documentElement.scrollWidth === document.documentElement.clientWidth")
+                assert week.evaluate("(element) => element.scrollWidth > element.clientWidth")
+                page.set_viewport_size({"width": 1500, "height": 900})
+                order_card = first.get_by_role("button", name=self.customer.name, exact=False).filter(has_text="08:30")
+                order_card.click()
+                shown = page.get_by_role("dialog",name="Objednávka betonu · zobrazení")
+                expect(shown.get_by_label("Adresa stavby")).to_have_value("Synthetic Monday site")
+                expect(shown.get_by_label("Adresa stavby")).to_be_disabled()
+                page.keyboard.press("Escape")
+                expect(shown).to_have_count(0)
+                expect(order_card).to_be_focused()
+                expect(page).to_have_url(self.ui + "/")
+                expect(checkbox).to_be_checked()
+
+                week.get_by_role("button", name="Nová objednávka " + saturday + " 17:00", exact=True).click()
+                new_order = page.get_by_role("dialog",name="Nová objednávka betonu",exact=True)
+                expect(new_order.get_by_label("Datum dodávky")).to_have_value(saturday)
+                expect(new_order.get_by_label("Čas dodávky")).to_have_value("17:00")
+                expect(new_order.get_by_role("combobox", name="Betonárna", exact=True)).to_have_value(str(self.plant.pk))
+                new_order.get_by_role("button",name="Použít uloženou kalkulaci").click()
+                form = new_order.get_by_role("heading",name="Nová objednávka z kalkulace")
+                expect(form).to_be_visible()
+                new_order.get_by_role("button", name=new_customer.name, exact=False).click()
+                expect(new_order.get_by_label("Datum a čas v místním čase betonárny")).to_have_value(saturday + "T17:00")
+                new_order.get_by_role("button",name="Zadat novou dodávku").click()
+                new_order.get_by_label("Čas dodávky").fill("17:25")
+                new_order.get_by_label("Zákazník",exact=True).fill(new_customer.name)
+                new_order.get_by_role("button",name=new_customer.name,exact=False).click()
+                new_order.get_by_label("Třída betonu / Beton",exact=True).fill(self.product.name)
+                new_order.get_by_role("button",name=self.product.name,exact=False).click()
+                quantity = new_order.get_by_label("Množství (m³)",exact=True)
+                fraction = new_order.get_by_role("combobox", name="Frakce", exact=True)
+                pump = new_order.get_by_role("combobox", name="Čerpadlo", exact=True)
+                address = new_order.get_by_label("Adresa stavby",exact=True)
+                top = "(field) => field.closest('label').getBoundingClientRect().top"
+                self.assertLess(quantity.evaluate(top), fraction.evaluate(top))
+                self.assertEqual(fraction.evaluate(top), pump.evaluate(top))
+                self.assertLess(pump.evaluate(top), address.evaluate(top))
+                quantity.fill("8.5")
+                address.fill("Synthetic late site")
+                new_order.get_by_label("Telefon",exact=True).fill("000000007")
+                new_order.get_by_role("combobox",name="Čerpadlo",exact=True).select_option("large")
+                new_order.get_by_label("Délka ramene (m)",exact=True).fill("42")
+                new_order.get_by_label("Poznámka k čerpadlu",exact=True).fill("Synthetic external supplier")
+                new_order.get_by_role("combobox",name="Frakce",exact=True).select_option("8/16")
+                new_order.get_by_label("Poznámka (obsluha / řidič)",exact=True).fill("Synthetic gate")
+                new_order.get_by_role("button",name="Zkontrolovat cenu").click()
+                expect(new_order.get_by_role("status")).to_contain_text("Celkem bez DPH")
+                with page.expect_response(lambda response: response.url == self.base
+                        and response.request.method == "POST") as creation:
+                    new_order.get_by_role("button",name="Vytvořit objednávku",exact=True).click()
+                self.assertEqual(creation.value.status, 201, creation.value.text())
+                original_slot=week.locator(f'[data-day="{saturday}"][data-slot="17:00"]')
+                expect(original_slot.locator(".dispatch-order-heading time")).to_have_text("17:25")
+                expect(original_slot.locator(".dispatch-slot-header time")).to_have_count(0)
+                expect(shown.get_by_label("Čerpadlo",exact=True)).to_have_value("Velké čerpadlo · 42 m")
+                expect(shown.get_by_role("textbox",name="Poznámka (obsluha / řidič)",exact=True)).to_have_value("Synthetic gate")
+                shown.get_by_role("button",name="Upravit",exact=True).click()
+                editor=page.get_by_role("dialog",name="Upravit objednávku betonu",exact=True)
+                expect(editor.get_by_label("Čas dodávky")).to_have_value("17:25")
+                expect(editor.get_by_label("Adresa stavby")).to_have_value("Synthetic late site")
+                expect(editor.get_by_role("checkbox")).to_have_count(0)
+                expect(editor.get_by_label("Důvod změny stavu")).to_have_count(0)
+                editor.get_by_text("Rychlý přesun",exact=True).click()
+                editor.get_by_role("button",name="+1 hod.",exact=True).click()
+                expect(editor.get_by_label("Čas dodávky")).to_have_value("18:25")
+                editor.get_by_label("Čas dodávky").fill("18:00")
+                editor.get_by_role("spinbutton",name="Délka ramene (m)",exact=True).fill("43")
+                with page.expect_response(lambda response: response.url.startswith(self.base)
+                        and response.request.method=="POST") as edited:
+                    editor.get_by_role("button",name="Uložit změny",exact=True).click()
+                self.assertEqual(edited.value.status,200,edited.value.text())
+                self.assertEqual(edited.value.request.post_data_json["action"],"edit")
+                self.assertEqual(edited.value.request.post_data_json["delivery_change"]["dispatch_fields"]["pump_length"],43)
+                expect(shown.get_by_label("Datum a čas dodávky")).to_have_value(saturday+" · 18:00")
+                expect(shown.get_by_label("Čerpadlo",exact=True)).to_have_value("Velké čerpadlo · 43 m")
+                shown.get_by_text("Plnění, cena a historie",exact=True).click()
+                history=shown.get_by_role("region",name="Historie změn",exact=True)
+                expect(history.get_by_role("listitem")).to_have_count(3)
+                for entry in ("Změna údajů dodání: délka ramene čerpadla","Změněn termín dodávky","Objednávka vytvořena"):
+                    expect(history.get_by_role("listitem").filter(has_text=entry)).to_contain_text(self.owner.username)
+                expect(history.locator("time[datetime]")).to_have_count(3)
+                expect(history.locator("dd").filter(has_text="42 m")).to_have_text("42 m → 43 m")
+                reschedule=history.locator("dd").filter(has_text="17:25")
+                expect(reschedule).to_contain_text("17:25 →")
+                expect(reschedule).to_contain_text("18:00")
+                expect(history.locator("pre")).to_have_count(0)
+                for hidden in ("Úprava objednávky","pump_length","plant_id"):
+                    expect(history).not_to_contain_text(hidden)
+                shown.get_by_role("button",name="Zavřít",exact=True).click()
+                late = week.locator(f'[data-day="{saturday}"][data-slot="18:00"]')
+                expect(original_slot.locator(".dispatch-order")).to_have_count(0)
+                expect(late.locator("time")).to_have_text(["18:00"])
+                expect(late.get_by_role("button", name=new_customer.name, exact=False)).to_be_visible()
+                late.get_by_role("button",name="Přesunout",exact=True).click()
+                quick=page.get_by_role("dialog",name="Rychlý přesun objednávky",exact=True)
+                expect(quick.get_by_role("button",name="+1 hod.",exact=True)).to_be_visible()
+                expect(quick.get_by_label("Čas dodávky")).to_have_value("18:00")
+                expect(quick.get_by_label("Stav objednávky")).to_have_count(0)
+                quick.get_by_role("button",name="Zpět",exact=True).click()
+                pump=shown.get_by_role("region",name="Potvrzení čerpadla")
+                expect(pump.get_by_role("status")).to_have_text("Čeká na potvrzení dodavatele")
+                expect(shown.get_by_role("textbox",name="Poznámka k čerpadlu",exact=True)).to_have_value("Synthetic external supplier")
+                shown.get_by_role("button",name="Rychlý přesun",exact=True).click()
+                expect(quick.get_by_label("Čas dodávky")).to_have_value("18:00")
+                expect(week.locator(f'[data-day="{saturday}"][data-slot="19:45"]')).to_have_count(0)
+                quick.get_by_label("Čas dodávky").fill("19:45")
+                quick.get_by_role("button",name="Potvrdit přesun").click()
+                expect(shown.get_by_label("Datum a čas dodávky")).to_have_value(saturday+" · 19:45")
+                late=week.locator(f'[data-day="{saturday}"][data-slot="19:45"]')
+                expect(late.locator("time")).to_have_text(["19:45"])
+                with page.expect_response(lambda response: response.url.startswith(self.base)
+                        and response.request.method=="POST") as pump_confirmed:
+                    pump.get_by_role("button",name="Zapsat potvrzení od dodavatele").click()
+                self.assertEqual(pump_confirmed.value.status,200,pump_confirmed.value.text())
+                expect(pump.get_by_role("status")).to_have_text("Potvrzeno dodavatelem")
+                shown.get_by_role("button",name="Zavřít",exact=True).click()
+
+                card=late.get_by_role("button",name=new_customer.name,exact=False)
+                target=week.locator(f'[data-day="{saturday}"][data-slot="17:00"]')
+                review=page.get_by_role("dialog",name="Potvrdit přesun objednávky",exact=True)
+                card.drag_to(target)
+                expect(review).to_contain_text(new_customer.name)
+                expect(review).to_contain_text(self.product.name)
+                expect(review).to_contain_text("8,5 m³")
+                expect(review).to_contain_text("Velké čerpadlo · 43 m")
+                expect(review).to_contain_text("19:45")
+                expect(review).to_contain_text("17:00")
+                expect(review).to_contain_text("Po uložení bude nutné čerpadlo znovu potvrdit")
+                review.get_by_role("button",name="Zrušit přesun").click()
+                expect(card).to_be_visible()
+                expect(target.get_by_role("button",name=new_customer.name,exact=False)).to_have_count(0)
+                card.drag_to(target)
+                with page.expect_response(lambda response: response.url.startswith(self.base)
+                        and response.request.method=="POST") as moved:
+                    review.get_by_role("button",name="Potvrdit přesun",exact=True).click()
+                self.assertEqual(moved.value.status,200,moved.value.text())
+                self.assertEqual(moved.value.json()["pump_confirmation"],"pending")
+                expect(pump.get_by_role("status")).to_have_text("Čeká na potvrzení dodavatele")
+                expect(shown.get_by_role("textbox",name="Poznámka k čerpadlu",exact=True)).to_have_value("Synthetic external supplier")
+                shown.get_by_role("button",name="Zavřít",exact=True).click()
+                expect(target.get_by_role("button",name=new_customer.name,exact=False)).to_be_visible()
+                expect(late).to_have_count(0)
+                self.open_workspace(page, "Objednávky")
+                page.get_by_label("Hledat objednávky").fill("Synthetic late site")
+                expect(page.locator(".orders-list-card")).to_have_count(1)
+                expect(page.locator(".orders-list-card")).to_contain_text(new_customer.name)
+                page.get_by_role("link",name="Poznámky",exact=True).click()
+                expect(page.get_by_role("heading",name="Poznámky",exact=True)).to_be_visible()
+                page.get_by_label("Hledat poznámky").fill("important")
+                note = page.locator(".dispatch-note-tile")
+                expect(note).to_have_count(1)
+                note.click()
+                expect(page.get_by_role("dialog",name="Poznámka",exact=True)).to_contain_text("Synthetic important note")
+                page.keyboard.press("Escape")
+                self.open_workspace(page, "Výroba")
+                expect(page.get_by_role("heading", name="Výroba a receptury", exact=True)).to_be_visible()
+                expect(sidebar.get_by_role("button", name="Odhlásit se", exact=True)).to_be_visible()
+                expect(sidebar.get_by_role("link", name="Výroba", exact=True)).to_have_attribute("aria-current", "page")
+                self.assertEqual(sidebar.evaluate(shell_style), planner_shell)
+                page.set_viewport_size({"width":390, "height":844})
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth === document.documentElement.clientWidth"))
+                mobile_shell = sidebar.evaluate(shell_style)
+                self.open_workspace(page, "Plán betonárky")
+                expect(week).to_be_visible()
+                expect(weekly_task).to_have_value("Synthetic checklist item")
+                expect(weekly_done).to_be_checked()
+                expect(daily_note).to_have_value("Synthetic editable day note")
+                expect(important).to_have_value("Synthetic editable weekly note")
+                self.assertEqual(sidebar.evaluate(shell_style), mobile_shell)
+            finally:
+                browser.close()
+
+    def test_workspace_guides_new_owner_through_setup(self):
+        empty = create_organization(self.owner, "Synthetic empty workspace")
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            try:
+                page = browser.new_page(viewport={"width": 390, "height": 844})
+                page.goto(self.ui)
+                expect(page.get_by_role("heading", name="Přihlášení", exact=True)).to_be_visible()
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth === document.documentElement.clientWidth"))
+                page.get_by_label("Uživatelské jméno").fill(self.owner.username)
+                page.get_by_label("Heslo", exact=True).fill(self.password)
+                page.get_by_role("button", name="Přihlásit se", exact=True).click()
+                page.locator(".erp-org select").select_option(str(empty.pk))
+                expect(page.get_by_role("heading", name="Založte první betonárnu")).to_be_visible()
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth === document.documentElement.clientWidth"))
+
+                page.get_by_role("link", name="Přidat betonárnu", exact=True).click()
+                plant_name = page.get_by_label("Název nové betonárny")
+                expect(plant_name).to_be_visible()
+                expect(page.get_by_role("heading", name="Přehled", exact=True)).to_be_hidden()
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth === document.documentElement.clientWidth"))
+                plant_name.fill("Synthetic first plant")
+                page.get_by_role("button", name="Přidat betonárnu", exact=True).click()
+                expect(page.locator("#erp-betonarny").get_by_text("Synthetic first plant", exact=True)).to_be_visible()
+
+                self.open_workspace(page, "Přehled")
+                expect(page.get_by_role("heading", name="Zapněte provozní moduly")).to_be_visible()
+                page.get_by_role("link", name="Otevřít správu modulů", exact=True).click()
+                expect(page.get_by_role("heading", name="Správa modulů", exact=True)).to_be_visible()
+                expect(page.get_by_label("Důvod změny", exact=True)).to_be_visible()
+            finally:
+                browser.close()
+
     def test_registered_source_and_draft_interrupted_response_cancel(self):
         raw_id = "synthetic-private-row-id-B01"
         sentinel = "synthetic-unrelated-sentinel-B01"
@@ -123,6 +474,7 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 page.get_by_label("Uživatelské jméno").fill(self.owner.username)
                 page.get_by_label("Heslo", exact=True).fill(self.password)
                 page.get_by_role("button", name="Přihlásit se", exact=True).click()
+                self.open_workspace(page, "Objednávky")
                 orders = page.locator("section.crm").filter(has=page.get_by_role("heading",name="Objednávky",exact=True))
                 open_backup = orders.get_by_role("button",name="Zkontrolovat zálohu starého plánovače")
                 expect(open_backup).to_be_visible()
@@ -281,19 +633,22 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 page.reload()
                 order_button = orders.locator("aside.crm-directory button.crm-person").filter(has_text=self.customer.name)
                 order_button.click()
-                detail = orders.locator("article.crm-card")
+                detail = page.get_by_role("dialog").locator("article.crm-card")
                 expect(detail.get_by_role("heading",name="Původ převedené objednávky")).to_be_visible()
                 expect(detail.get_by_text("Zdroj: Synthetic browser source",exact=True)).to_be_visible()
-                detail.get_by_role("button",name="Upravit termín / stav").click()
-                status_select = detail.locator(":scope > form").get_by_role("combobox")
-                expect(status_select).to_have_count(1)
+                detail.get_by_role("button",name="Upravit",exact=True).click()
+                editor=page.get_by_role("dialog",name="Upravit objednávku betonu",exact=True)
+                status_select = editor.get_by_role("combobox",name="Stav objednávky",exact=True)
                 status_select.select_option(value="cancelled")
                 expect(status_select).to_have_value("cancelled")
-                detail.get_by_label("Důvod změny").fill("Synthetic cancellation")
+                editor.get_by_label("Důvod změny stavu").fill("Synthetic cancellation")
                 with page.expect_response(lambda r:r.url==self.base+result["order_id"]+"/" and r.request.method=="POST") as cancelled:
-                    detail.get_by_role("button",name="Uložit",exact=True).click()
+                    editor.get_by_role("button",name="Zrušit objednávku",exact=True).click()
                 self.assertEqual(cancelled.value.status,200)
                 self.assertEqual(cancelled.value.json()["status"],"cancelled")
+                detail.get_by_text("Plnění, cena a historie",exact=True).click()
+                history=detail.get_by_role("region",name="Historie změn",exact=True)
+                expect(history.locator("dd").filter(has_text="Rozpracováno")).to_have_text("Rozpracováno → Zrušeno")
                 expect(detail.get_by_role("heading",name="Původ převedené objednávky")).to_be_visible()
                 expect(detail.get_by_text("Zdroj: Synthetic browser source",exact=True)).to_be_visible()
                 self.assertEqual(self.origin_state(result["order_id"]),
@@ -368,6 +723,7 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 page.get_by_label("Uživatelské jméno").fill(self.owner.username)
                 page.get_by_label("Heslo",exact=True).fill(self.password)
                 page.get_by_role("button",name="Přihlásit se",exact=True).click()
+                self.open_workspace(page, "Objednávky")
                 orders = page.locator("section.crm").filter(has=page.get_by_role("heading",name="Objednávky",exact=True))
                 orders.get_by_role("button",name="Zkontrolovat zálohu starého plánovače").click()
                 orders.locator('input[type="file"]').set_input_files({
@@ -522,6 +878,7 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                     csrf=next(c["value"] for c in p.context.cookies() if c["name"]=="csrftoken")
                     return {"X-CSRFToken":csrf,"Origin":self.ui}
                 page = login(importer)
+                self.open_workspace(page, "Objednávky")
                 orders = page.locator("section.crm").filter(has=page.get_by_role("heading",name="Objednávky",exact=True))
                 orders.get_by_role("button",name="Zkontrolovat zálohu starého plánovače").click()
                 orders.locator('input[type="file"]').set_input_files({
@@ -703,6 +1060,7 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 page.get_by_label("Uživatelské jméno").fill(self.owner.username)
                 page.get_by_label("Heslo",exact=True).fill(self.password)
                 page.get_by_role("button",name="Přihlásit se",exact=True).click()
+                self.open_workspace(page, "Objednávky")
                 orders=page.locator("section.crm").filter(has=page.get_by_role("heading",name="Objednávky",exact=True))
                 heading=orders.get_by_role("heading",name="Převod jediného řádku do rozpracované objednávky")
                 def open_backup(r,filename):
@@ -861,6 +1219,7 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 page.get_by_label("Uživatelské jméno").fill(self.owner.username)
                 page.get_by_label("Heslo",exact=True).fill(self.password)
                 page.get_by_role("button",name="Přihlásit se",exact=True).click()
+                self.open_workspace(page, "Doprava")
                 panel=page.get_by_role("heading",name="Denní rozpis techniky a řidičů",exact=True).locator("xpath=..")
                 expect(panel).to_be_visible()
                 date_input=panel.get_by_label("Den rozpisu")
@@ -948,6 +1307,7 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 page.get_by_label("Uživatelské jméno").fill(self.owner.username)
                 page.get_by_label("Heslo",exact=True).fill(self.password)
                 page.get_by_role("button",name="Přihlásit se",exact=True).click()
+                self.open_workspace(page, "Doprava")
                 transport=page.get_by_role("heading",name="Doprava a čerpadla",exact=True).locator("xpath=..")
                 orders=transport.get_by_role("heading",name="Naplánované objednávky",exact=True).locator("xpath=..")
                 panel=transport.get_by_role("heading",name="Objednané druhy betonu",exact=True).locator("xpath=..")
@@ -1021,6 +1381,7 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 page.get_by_label("Uživatelské jméno").fill(self.owner.username)
                 page.get_by_label("Heslo",exact=True).fill(self.password)
                 page.get_by_role("button",name="Přihlásit se",exact=True).click()
+                self.open_workspace(page, "Doprava")
                 transport=page.get_by_role("heading",name="Doprava a čerpadla",exact=True).locator("xpath=..")
                 orders=transport.get_by_role("heading",name="Naplánované objednávky",exact=True).locator("xpath=..")
                 orders.get_by_role("button",name=self.customer.name,exact=False).click()
@@ -1073,3 +1434,117 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
             finally:
                 browser.close()
 
+    def test_o02c_edit_reservation_review_conflict_and_stale_reload(self):
+        from datetime import timedelta
+        from zoneinfo import ZoneInfo
+        from django.utils import timezone
+        from catalog.calculation import process
+        from orders.services import create_order, change_order
+        from transport.services import create_resource, create_trip
+
+        set_module(self.owner, self.org, "transport", True, "Synthetic reservation edit fixture")
+        day = (timezone.now().astimezone(ZoneInfo(self.plant.timezone)).date() + timedelta(days=2)).isoformat()
+        values = {
+            "customer_id": str(self.customer.pk),
+            "lines": [{"product_id": str(self.product.pk), "quantity": "16"}],
+            "mode": "default",
+        }
+        preview = process(self.owner, self.org, values)
+        calculation = process(self.owner, self.org, {**values, "action": "save",
+            "fingerprint": preview["fingerprint"], "request_id": str(uuid4())})
+        order = create_order(self.owner, self.org, {"calculation_id": calculation["id"],
+            "plant_id": str(self.plant.pk), "scheduled_local": day + "T08:00", "address": "Synthetic address"})
+        order = change_order(self.owner, self.org, order.pk,
+            {"version": order.version, "status": "planned", "reason": "Synthetic plan"})
+        mixer = create_resource(self.owner, self.org, str(self.plant.pk),
+            {"code": "EDIT-M", "kind": "mixer", "name": "Synthetic mixer", "capacity_m3": "8"})
+        driver = create_resource(self.owner, self.org, str(self.plant.pk),
+            {"code": "EDIT-D", "kind": "driver", "name": "Synthetic driver"})
+        booking = {
+            "order_id": str(order.pk), "order_version": order.version,
+            "mixer_id": str(mixer.pk), "driver_id": str(driver.pk), "pump_id": "",
+            "product_id": str(self.product.pk), "quantity_m3": "8",
+        }
+        first = create_trip(self.owner, self.org, str(self.plant.pk), {**booking,
+            "starts_local": day + "T08:00", "ends_local": day + "T10:00"})
+        create_trip(self.owner, self.org, str(self.plant.pk), {**booking,
+            "starts_local": day + "T10:00", "ends_local": day + "T12:00"})
+        url = self.ui + f"/api/v1/organizations/{self.org.pk}/transport/{self.plant.pk}/trips/{first.pk}/edit/"
+        before = self.counts()
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            try:
+                page = browser.new_page()
+                page.set_default_timeout(15000)
+                page.goto(self.ui)
+                page.get_by_label("Uživatelské jméno").fill(self.owner.username)
+                page.get_by_label("Heslo", exact=True).fill(self.password)
+                page.get_by_role("button", name="Přihlásit se", exact=True).click()
+                self.open_workspace(page, "Doprava")
+                transport = page.get_by_role("heading", name="Doprava a čerpadla", exact=True).locator("xpath=..")
+                orders = transport.get_by_role("heading", name="Naplánované objednávky", exact=True).locator("xpath=..")
+                orders.get_by_role("button", name=self.customer.name, exact=False).click()
+                trips = transport.get_by_role("heading", name="Jízdy vybrané objednávky").locator("xpath=..")
+                editor = trips.locator("form").filter(
+                    has=page.get_by_role("heading", name="Upravit rezervaci jízdy", exact=True))
+                start = editor.get_by_label("Začátek rezervace")
+                end = editor.get_by_label("Konec rezervace")
+                review = editor.get_by_role("checkbox", name="Zkontroloval jsem změny rezervace.")
+                save = editor.get_by_role("button", name="Uložit změny rezervace")
+
+                def open_editor(time):
+                    row = trips.locator(".crm-line").filter(has_text=day + " " + time)
+                    row.get_by_role("button", name="Upravit rezervaci jízdy").click()
+                    expect(start).to_have_value(day + "T" + time)
+
+                def submit(expected):
+                    review.check()
+                    with page.expect_response(lambda response: response.url == url and response.request.method == "POST") as result:
+                        save.click()
+                    response = result.value
+                    self.assertEqual(response.status, expected, response.text())
+                    return response.json()
+
+                open_editor("08:00")
+                expect(save).to_be_disabled()
+                start.fill(day + "T08:20")
+                editor.get_by_role("button", name="Zrušit úpravy").click()
+                self.assertEqual(self.audit_count("transport.trip_changed"), 0)
+                open_editor("08:00")
+                start.fill(day + "T08:15")
+                end.fill(day + "T10:15")
+                editor.get_by_label("Důvod změny").fill("Synthetic browser dispatch change")
+                submit(400)
+                expect(transport.get_by_role("alert").filter(has_text="již má rezervaci")).to_be_visible()
+                self.assertEqual(self.audit_count("transport.trip_changed"), 0)
+                end.fill(day + "T10:00")
+                expect(save).to_be_disabled()
+                edited = submit(200)
+                self.assertEqual(edited["id"], str(first.pk))
+                self.assertEqual(edited["version"], 2)
+                expect(editor).to_have_count(0)
+                open_editor("08:15")
+
+                # A second request updates the saved reservation while the form is open.
+                # The older form must require a refresh before it can save.
+                csrftoken = next(cookie["value"] for cookie in page.context.cookies() if cookie["name"] == "csrftoken")
+                competing = {key: value for key, value in booking.items() if key != "order_id"}
+                response = page.request.post(url, data={**competing, "version": edited["version"],
+                    "starts_local": day + "T08:25", "ends_local": day + "T10:00",
+                    "reason": "Synthetic concurrent dispatch change"}, headers={"X-CSRFToken": csrftoken})
+                self.assertEqual(response.status, 200, response.text())
+                start.fill(day + "T08:35")
+                editor.get_by_label("Důvod změny").fill("Synthetic stale browser edit")
+                submit(400)
+                expect(transport.get_by_role("alert").filter(has_text="Jízda byla změněna")).to_be_visible()
+                expect(start).to_have_value(day + "T08:35")
+                editor.get_by_role("button", name="Znovu načíst jízdy").click()
+                expect(editor).to_have_count(0)
+                open_editor("08:25")
+                expect(save).to_be_disabled()
+                self.assertEqual(self.counts(), before)
+                self.assertEqual(self.audit_count("transport.trip_changed"), 2)
+                print("O-02C: explicit review, discard, conflict rejection, in-place update and stale reload checked", flush=True)
+            finally:
+                browser.close()

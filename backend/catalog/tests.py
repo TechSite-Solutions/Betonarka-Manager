@@ -52,6 +52,23 @@ class CatalogTests(TestCase):
         self.assertEqual(len(self.client.get(self.base,{"archived":"1"}).json()["products"]),1)
         self.assertTrue(AuditEvent.objects.filter(organization=self.org,action="product.changed").exists())
 
+    def test_product_filters_apply_before_pagination(self):
+        target=self.create()
+        Product.objects.bulk_create([
+            Product(organization=self.org,sku=f"DEMO-M{i}",name=f"AA material {i}",category="material",unit="t")
+            for i in range(51)
+        ]+[
+            Product(organization=self.org,sku="DEMO-C-KS",name="AA test concrete",category="concrete",unit="ks"),
+            Product(organization=self.other,sku="DEMO-C-F",name="AA foreign concrete",category="concrete",unit="m3"),
+        ])
+        self.assertTrue(self.client.get(self.base).json()["has_next"])
+        filtered=self.client.get(self.base,{"category":"concrete","unit":"m3"})
+        self.assertEqual(filtered.status_code,200)
+        self.assertEqual(filtered.json()["products"],[target])
+        self.assertFalse(filtered.json()["has_next"])
+        self.assertEqual(self.client.get(self.base,{"category":"invalid"}).status_code,400)
+        self.assertEqual(self.client.get(self.base,{"unit":"invalid"}).status_code,400)
+
     def test_base_override_withdraw_and_zero_price(self):
         p=self.create()
         base=self.base+p["id"]+"/prices/"

@@ -96,6 +96,21 @@ def trips(request,organization_id,plant_id):
 @never_cache
 @csrf_protect
 @require_POST
+def edit_trip(request, organization_id, plant_id, trip_id):
+    org, error = scoped(request, organization_id)
+    if error is not None:
+        return error
+    try:
+        trip = svc.edit_trip(request.user, org, plant_id, trip_id, body(request))
+        return JsonResponse(svc.trip_json(trip, ZoneInfo(trip.order.plant.timezone)))
+    except (PermissionDenied, ValidationError, IntegrityError, Order.DoesNotExist,
+            Resource.DoesNotExist, Trip.DoesNotExist) as exc:
+        return failure(exc)
+
+
+@never_cache
+@csrf_protect
+@require_POST
 def cancel(request,organization_id,plant_id,trip_id):
     org,error=scoped(request,organization_id)
     if error is not None:

@@ -1,5 +1,35 @@
 # Development change history
 
+2026-12-03 — Returned to hourly calendar rows through 18:00. Order cards display exact times and expand only their own day column. Later times are appended for the relevant day.
+
+2026-12-03 — Added half-hour rows through 18:00, on-card delivery times and expanding rows for overlapping orders. Later orders and tasks add rows at their saved times.
+
+2026-12-03 — Added a schedule-only quick move and drag-and-drop review with the company, concrete, quantity, pump and original and proposed terms. Added external pump confirmation, reconfirmation on a changed term or specification, and a separate supplier note.
+
+2026-12-03 — Added before and after values to order history for delivery time, status, confirmation, fraction and pump options. Free-text values remain redacted.
+
+2026-12-03 — Combined schedule, internal status and delivery edits in one order form with a single save action. The existing permission-based customer confirmation is available in Transport.
+
+2026-12-03 — Replaced technical audit output in the order dialog with readable Czech change descriptions, timestamps and authors.
+
+2026-12-03 — Brought the dispatch board closer to the published demo with inline timed and untimed tasks, an autosaving weekly checklist, daily and weekly notes, overdue-task rollover and optional internal notes in print.
+
+2026-12-03 — Placed fraction and pump controls immediately below concrete class and volume in the new-order form.
+
+2026-12-03 — Applied the demo-style light workspace across ERP modules. Added catalog category filtering and limited the order picker to concrete products measured in m³ before pagination.
+
+2026-12-03 — Continued the original demo workflow in ERP with modal order creation, protected order details, delivery edits, quick date/time shifts, order search and timed planner tasks. The quick form saves a reviewed price snapshot and draft in one transaction.
+
+2026-12-03 — Reworked the ERP planning view to follow the demo's weekly layout. Added full-width daily columns, compact weekend schedules, a weekly notes rail and direct links from the calendar into the order editor.
+
+2026-12-03 — Added a styled sign-in screen and a responsive ERP workspace with Czech module navigation, setup shortcuts and separate account settings.
+
+2026-12-03 — Set up the dedicated WSL 2 Docker disk and Windows launcher. Verified PostgreSQL persistence across a WSL restart and ran both isolated Compose validation jobs.
+
+2026-12-03 — Added explicit predeparture reservation editing with Czech review and reload controls. The edit reuses booking checks, requires the current trip and order versions, and records the reason and before/after values in one audit transaction.
+
+2026-12-03 — Verified O-02B.3 on the local Windows checkout. The original planner now starts Python in UTF-8 mode through the Windows batch file and updates order counts and volumes as the search changes.
+
 2026-12-02 — Phase 4K.3 validation hardening (including explicit depth 32 and standalone parser 15/15): reject malformed/nonrepresentable JSON before shared mutation handlers, synthetic regression cases; CI checks both Compose configurations and executes isolated backend/frontend jobs. Newer intermediate 4J CI evidence recorded. V-4K still blocked pending exact-head execution.
 
 2026-12-02 — autonomous documentation baseline: independent requirements, decisions, status, roadmap, handover, test evidence, database/API source indices and updated legacy/deployment entry points. No application behavior change. Source baseline 751b3702a6232c261f451d36684e75fcb750d99e; exact-head CI still unconfirmed.

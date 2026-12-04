@@ -12,7 +12,7 @@ from catalog.calculation import uuid_value
 from catalog.models import Product
 from crm.services import text_field
 from orders.models import Order
-from orders.services import get_order, state
+from orders.services import get_order, require_confirmed_pump, state
 from .models import Trip
 from .services import authorize, trip_rows
 from .progress import progress, stage
@@ -34,6 +34,7 @@ def confirm_order(actor,org,order_id,data):
     reason=text_field(data,"reason",500,True)
     before=state(order)
     if confirmed:
+        require_confirmed_pump(order)
         if order.production_jobs.filter(batches__waste_observation__isnull=False).exists():
             raise ValidationError("Objednávka má evidovaný odpad betonu. Nejdříve je nutné samostatné vypořádání.")
         # A partial closure leaves an unmet order; do not promise the original volume.
@@ -94,6 +95,7 @@ def execute(actor,org,plant_id,trip_id,data):
     now=execution_now()
     before=execution_state(t)
     if action=="depart" and current=="reserved":
+        require_confirmed_pump(t.order)
         if not t.starts_at<=now<t.ends_at:
             raise ValidationError("Vypravení je mimo rezervovaný čas. Upravte rezervaci.")
         if not t.mixer.active or not t.driver.active or (t.pump and not t.pump.active):

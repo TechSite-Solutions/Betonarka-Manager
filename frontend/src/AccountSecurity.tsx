@@ -45,7 +45,7 @@ export function AccountSecurity({request}:{request:Request}){
       }
     });
   }
-  return <section style={{borderTop:"1px solid #ccc",marginTop:24}}>
+  return <section className="erp-settings-card erp-account">
     <h2>Zabezpečení účtu</h2>
     {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
     {status&&<>
@@ -53,7 +53,7 @@ export function AccountSecurity({request}:{request:Request}){
       <button disabled={busy} onClick={()=>choose("password")}>Změnit heslo</button>{" "}
       <button disabled={busy||(!status.mfa_enabled&&!status.mfa_available)} onClick={()=>choose("mfa")}>{status.mfa_enabled?"Vypnout dvoufázové ověření":"Nastavit dvoufázové ověření"}</button>
       {!status.mfa_available&&!status.mfa_enabled&&<p>Správce musí nejprve nakonfigurovat šifrovací klíč.</p>}
-      {mode&&<form onSubmit={mode==="password"?password:mfa} style={{display:"grid",gap:10,maxWidth:480,marginTop:16}}>
+      {mode&&<form onSubmit={mode==="password"?password:mfa} className="erp-settings-form">
         <h3>{mode==="password"?"Změna hesla":status.mfa_enabled?"Vypnutí dvoufázového ověření":setup?"Potvrzení nastavení":"Nastavení ověřovací aplikace"}</h3>
         {mode==="mfa"&&setup&&<div><p>V ověřovací aplikaci přidejte účet ručně: časový kód TOTP, 6 číslic, 30 sekund. Tajný klíč je platný pro nastavení po dobu 10 minut. Nikomu jej neposílejte.</p><input aria-label="Tajný klíč" value={setup.secret} readOnly style={{width:"100%"}}/></div>}
         <label>Současné heslo <input required type="password" autoComplete="current-password" value={current} maxLength={256} onChange={e=>setCurrent(e.target.value)}/></label>

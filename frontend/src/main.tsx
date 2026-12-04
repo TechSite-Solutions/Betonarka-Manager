@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { Administration } from "./Administration";
+import { Administration, permissionLabels } from "./Administration";
 import { AccountSecurity } from "./AccountSecurity";
 import { Customers } from "./Customers";
 import { Catalog } from "./Catalog";
@@ -9,16 +9,14 @@ import { Orders } from "./Orders";
 import { Transport } from "./Transport";
 import { Inventory } from "./Inventory";
 import { Production } from "./Production";
+import { Brand, Workspace, type WorkspaceSection } from "./Workspace";
+import "./erp.css";
 
 type Organization = { id: string; name: string; role: string; permissions: string[] };
 type Session = { authenticated: boolean; username?: string; organizations?: Organization[] };
 type Detail = { enabled_modules:string[]; id: string; name: string; plants: { id: string; name: string; timezone?:string }[]; permissions: string[] };
 
 const roles: Record<string, string> = { owner: "Majitel", deputy: "Zástupce", staff: "Zaměstnanec" };
-const permissionLabels: Record<string, string> = {
-  "plants.manage": "Správa betonáren", "members.manage": "Správa členů",
-  "modules.manage": "Správa modulů", "audit.view": "Zobrazení auditu", "crm.view":"Čtení zákazníků", "crm.write":"Úprava zákazníků", "crm.notes":"Interní poznámky zákazníků","crm.terms.view":"Čtení obchodních podmínek","crm.terms.write":"Úprava obchodních podmínek", "catalog.view":"Čtení produktů","catalog.write":"Správa produktů","pricing.view":"Čtení cen","pricing.write":"Úprava cen","pricing.calculate":"Kalkulace objednávek","pricing.override":"Ruční úprava kalkulace","orders.view":"Čtení objednávek","orders.write":"Úprava objednávek","orders.plan":"Interní plánování objednávek","transport.view":"Čtení dopravy","transport.manage":"Správa techniky a řidičů","transport.plan":"Rezervace dopravy","transport.execute":"Evidence skutečných jízd","orders.confirm":"Potvrzení objednávky","inventory.view":"Čtení skladu","inventory.manage":"Správa skladů","inventory.move":"Příjem a výdej","inventory.adjust":"Inventura a storno pohybů","production.view":"Čtení receptur","production.manage":"Správa receptur","production.plan":"Plán potřeby materiálu","production.record":"Evidence skutečné výroby","inventory.purchase.view":"Čtení dodavatelů a nákupních cen","inventory.purchase.manage":"Správa dodavatelů a nákupních příjmů","production.cost.view":"Kalkulace výrobních nákladů","inventory.valuation.view":"Čtení ocenění zásob","inventory.valuation.manage":"Doložené ocenění zásob","production.actual_cost.view":"Skutečné materiálové náklady výroby","production.correct":"Storno chybně evidované výroby",
-};
 function csrf() {
   return document.cookie.split("; ").find(s => s.startsWith("csrftoken="))?.split("=")[1] ?? "";
 }
@@ -98,53 +96,119 @@ function App() {
       if (value.id === selected) setDetail(value);
     }).catch(() => setDetailError("Organizaci nelze načíst."));
   }
-  return <main style={{maxWidth: 1560, margin: "4rem auto", padding: "1rem", fontFamily: "system-ui, sans-serif"}}>
-    <h1>Betonarka-Manager ERP</h1>
-    <p>Vývojová verze · Jádro systému</p>
-    {error && <p role="alert">{error}</p>}
-    {notice && <p role="status">{notice}</p>}
-    {!session ? <p role="status">Načítání relace…</p> : !session.authenticated ?
-      inviteMode ? <form onSubmit={acceptInvitation} style={{display:"grid",gap:12,maxWidth:400}}>
-        <h2>Přijmout pozvánku</h2>
-        <label>Kód pozvánky<input autoComplete="off" value={inviteToken} required maxLength={128} onChange={e=>setInviteToken(e.target.value)}/></label>
-        <label>Nové heslo<input type="password" autoComplete="new-password" value={invitePassword} required minLength={12} maxLength={256} onChange={e=>setInvitePassword(e.target.value)}/></label>
-        <label>Potvrzení hesla<input type="password" autoComplete="new-password" value={confirmation} required minLength={12} maxLength={256} onChange={e=>setConfirmation(e.target.value)}/></label>
-        <button disabled={busy}>Aktivovat účet</button>
-        <button type="button" disabled={busy} onClick={()=>{setInviteMode(false);setInviteToken("");setInvitePassword("");setConfirmation("");setError("");}}>Zpět k přihlášení</button>
-      </form> : <form onSubmit={signIn} style={{display: "grid", gap: 12, maxWidth: 400}}>
-        <h2>Přihlášení</h2>
-        <label>Uživatelské jméno<input style={{display:"block", width:"100%"}} autoComplete="username" value={username} required onChange={e => setUsername(e.target.value)}/></label>
-        <label>Heslo<input style={{display:"block", width:"100%"}} type="password" autoComplete="current-password" value={password} required onChange={e => setPassword(e.target.value)}/></label>
-        <label>Ověřovací nebo záložní kód (pokud je aktivní)<input autoComplete="one-time-code" value={loginCode} maxLength={128} onChange={e=>setLoginCode(e.target.value)}/></label>
-        <button disabled={busy}>Přihlásit se</button>
-        <button type="button" disabled={busy} onClick={()=>{setInviteMode(true);setError("");setNotice("");setPassword("");}}>Mám pozvánku</button>
-      </form> : <>
-        <p>Přihlášený uživatel: <strong>{session.username}</strong></p>
-        <button disabled={busy} onClick={signOut}>Odhlásit se</button>
-        <AccountSecurity request={request}/>
-        <h2>Moje organizace</h2>
-        {session.organizations?.length ? <label>Organizace <select value={selected} onChange={e => setSelected(e.target.value)}>
-          {session.organizations.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
-        </select></label> : <p>Nemáte přidělenou žádnou organizaci.</p>}
-        {member && <p>Role: {roles[member.role] ?? member.role}</p>}
-        {detailError && <p role="alert">{detailError}</p>}
-        {detail && <section>
-          <h3>Betonárny</h3>
-          {detail.plants.length ? <ul>{detail.plants.map(p => <li key={p.id}>{p.name}</li>)}</ul> : <p>Žádné betonárny.</p>}
-          <h3>Moje oprávnění</h3>
-          <ul>{detail.permissions.map(p => <li key={p}>{permissionLabels[p] ?? p}</li>)}</ul>
-        </section>}
-        {detail && detail.id === selected && detail.enabled_modules.includes("orders") && detail.permissions.includes("orders.view") && <Orders key={selected} organization={selected} plants={detail.plants} permissions={detail.permissions} dispatchEnabled={detail.enabled_modules.includes("dispatch")} canCreate={["crm","catalog","pricing"].every(m=>detail.enabled_modules.includes(m)) && ["crm.view","crm.terms.view","catalog.view","pricing.view","pricing.calculate"].every(p=>detail.permissions.includes(p))} request={request}/>}
-        {detail && detail.id === selected && detail.enabled_modules.includes("transport") && detail.permissions.includes("transport.view") && <Transport key={selected} organization={selected} plants={detail.plants} permissions={detail.permissions} request={request}/>}
-        {detail && detail.id === selected && detail.enabled_modules.includes("inventory") && detail.permissions.includes("inventory.view") && <Inventory key={selected} organization={selected} plants={detail.plants} permissions={detail.permissions} request={request}/>}
-        {detail && detail.id === selected && detail.enabled_modules.includes("production") && detail.permissions.includes("production.view") && <Production key={selected} organization={selected} plants={detail.plants} permissions={detail.permissions} modules={detail.enabled_modules} request={request}/>}
-        {detail && detail.id === selected && detail.enabled_modules.includes("crm") && detail.permissions.includes("crm.view") && <Customers key={selected} organization={selected} permissions={detail.permissions} request={request}/>}
-        {detail && detail.id === selected && detail.enabled_modules.includes("catalog") && detail.permissions.includes("catalog.view") && <Catalog key={selected} organization={selected} permissions={detail.permissions} modules={detail.enabled_modules} request={request}/>}
-        {detail && detail.id === selected && ["crm","catalog","pricing"].every(m=>detail.enabled_modules.includes(m)) && ["crm.view","crm.terms.view","catalog.view","pricing.view","pricing.calculate"].every(p=>detail.permissions.includes(p)) && <PriceCalculation key={selected} organization={selected} canOverride={detail.permissions.includes("pricing.override")} request={request}/>}
-        {detail && detail.id === selected && member && detail.permissions.some(p=>["plants.manage","members.manage","modules.manage","audit.view"].includes(p)) && <Administration key={selected} id={selected} allowed={detail.permissions} plants={detail.plants} owner={member.role === "owner"} request={request} onChanged={refreshDetail}/>}
-      </>}
-    <hr/>
-    <p>Vývojová verze. CRM, produkty a ceníky jsou ve vývoji. Nevkládejte skutečné údaje zákazníků.</p>
-  </main>;
+  const notifications = <>
+    {error && <p className="erp-alert" role="alert">{error}</p>}
+    {notice && <p className="erp-notice" role="status">{notice}</p>}
+  </>;
+
+  if (!session?.authenticated) {
+    return <main className="erp-auth">
+      <div className="erp-auth-pane">
+        <Brand />
+        <div className="erp-auth-content">
+          {notifications}
+          {!session ? !error && <p role="status">Načítání relace…</p> : inviteMode ?
+            <form className="erp-auth-form" onSubmit={acceptInvitation}>
+              <h1>Přijmout pozvánku</h1>
+              <p>Zadejte jednorázový kód od správce a vytvořte si heslo.</p>
+              <label>Kód pozvánky<input autoComplete="off" value={inviteToken} required maxLength={128}
+                onChange={event => setInviteToken(event.target.value)} /></label>
+              <label>Nové heslo<input type="password" autoComplete="new-password" value={invitePassword} required
+                minLength={12} maxLength={256} onChange={event => setInvitePassword(event.target.value)} /></label>
+              <label>Potvrzení hesla<input type="password" autoComplete="new-password" value={confirmation} required
+                maxLength={256} onChange={event => setConfirmation(event.target.value)} /></label>
+              <button className="erp-button-primary" disabled={busy}>Aktivovat účet</button>
+              <button className="erp-link-button" type="button" disabled={busy} onClick={() => {
+                setInviteMode(false); setError(""); setInviteToken(""); setInvitePassword(""); setConfirmation("");
+              }}>Zpět k přihlášení</button>
+            </form> : <form className="erp-auth-form" onSubmit={signIn}>
+              <h1>Přihlášení</h1>
+              <p>Přihlaste se do správy betonárny.</p>
+              <label>Uživatelské jméno<input autoComplete="username" value={username} required
+                maxLength={150} onChange={event => setUsername(event.target.value)} /></label>
+              <label>Heslo<input type="password" autoComplete="current-password" value={password} required
+                maxLength={256} onChange={event => setPassword(event.target.value)} /></label>
+              <details className="erp-auth-code">
+                <summary>Dvoufázové ověření</summary>
+                <label>Ověřovací nebo záložní kód<input autoComplete="one-time-code" value={loginCode} maxLength={128}
+                  onChange={event => setLoginCode(event.target.value)} /></label>
+              </details>
+              <button className="erp-button-primary" disabled={busy}>{busy ? "Přihlašování…" : "Přihlásit se"}</button>
+              <button className="erp-link-button" type="button" disabled={busy} onClick={() => {
+                setInviteMode(true); setError(""); setNotice(""); setPassword(""); setLoginCode("");
+              }}>Mám pozvánku</button>
+            </form>}
+        </div>
+      </div>
+      <div className="erp-auth-visual" aria-hidden="true">
+        <p>Plánování výroby<br />a dopravy betonu</p>
+      </div>
+    </main>;
+  }
+
+  const ready = detail?.id === selected ? detail : null;
+  const permits = (permissions: string[]) => !!ready && permissions.every(permission => ready.permissions.includes(permission));
+  const has = (modules: string[], permissions: string[]) =>
+    !!ready && modules.every(module => ready.enabled_modules.includes(module)) && permits(permissions);
+  const canCalculate = has(["crm", "catalog", "pricing"],
+    ["crm.view", "crm.terms.view", "catalog.view", "pricing.view", "pricing.calculate"]);
+  const canManage = ready?.permissions.some(permission =>
+    ["plants.manage", "members.manage", "modules.manage", "audit.view"].includes(permission));
+  const sections: WorkspaceSection[] = ready ? [
+    { id: "objednavky", label: "Objednávky",
+      description: ready.enabled_modules.includes("dispatch") ? "Zakázky a dispečerský plán" : "Zakázky a termíny dodání",
+      links: ready.enabled_modules.includes("dispatch") ? [
+        { id: "plan", label: "Plán betonárky" },
+        { id: "plan/den", label: "Můj den" },
+        ...(permits(["orders.planner_notes.view"]) ? [{ id: "plan/poznamky", label: "Poznámky" }] : []),
+      ] : undefined,
+      view: has(["orders"], ["orders.view"]) && (route =>
+        <Orders key={selected} organization={selected} plants={ready.plants} permissions={ready.permissions}
+          plannerView={route === "plan" ? "calendar" : route === "plan/den" ? "day" : route === "plan/poznamky" ? "notes" : undefined}
+          dispatchEnabled={ready.enabled_modules.includes("dispatch")} canCreate={canCalculate} request={request} />) },
+    { id: "doprava", label: "Doprava", description: "Jízdy, řidiči a čerpadla",
+      view: has(["transport"], ["transport.view"]) &&
+        <Transport key={selected} organization={selected} plants={ready.plants} permissions={ready.permissions} request={request} /> },
+    { id: "vyroba", label: "Výroba", description: "Receptury a výrobní úkoly",
+      view: has(["production"], ["production.view"]) &&
+        <Production key={selected} organization={selected} plants={ready.plants} permissions={ready.permissions}
+          modules={ready.enabled_modules} request={request} /> },
+    { id: "sklad", label: "Sklad", description: "Materiály a pohyby zásob",
+      view: has(["inventory"], ["inventory.view"]) &&
+        <Inventory key={selected} organization={selected} plants={ready.plants} permissions={ready.permissions} request={request} /> },
+    { id: "zakaznici", label: "Zákazníci", description: "Adresář, kontakty a provozovny",
+      view: has(["crm"], ["crm.view"]) &&
+        <Customers key={selected} organization={selected} permissions={ready.permissions} request={request} /> },
+    { id: "produkty", label: "Produkty a ceníky", description: "Katalog betonu, materiálů a cen",
+      view: has(["catalog"], ["catalog.view"]) &&
+        <Catalog key={selected} organization={selected} permissions={ready.permissions} modules={ready.enabled_modules} request={request} /> },
+    { id: "kalkulace", label: "Kalkulace", description: "Výpočet ceny zakázky",
+      view: canCalculate &&
+        <PriceCalculation key={selected} organization={selected} canOverride={permits(["pricing.override"])} request={request} /> },
+    { id: "sprava", label: "Správa systému",
+      view: canManage && member && <Administration key={selected} id={selected} allowed={ready.permissions}
+        plants={ready.plants} owner={member.role === "owner"} request={request} onChanged={refreshDetail} /> },
+  ] : [];
+  sections.push({ id: "ucet", label: "Můj účet", view: <>
+    <AccountSecurity request={request} />
+    {!!ready?.permissions.length && <details className="erp-settings-card erp-account-permissions">
+      <summary>Moje oprávnění</summary>
+      <ul className="erp-permissions-list">
+        {ready.permissions.map(permission => <li key={permission}>{permissionLabels[permission] ?? permission}</li>)}
+      </ul>
+    </details>}
+  </> });
+
+  return <Workspace organization={session.organizations && session.organizations.length > 1 ?
+    <label className="erp-org-select">Organizace
+      <select value={selected} onChange={event => setSelected(event.target.value)}>
+        {session.organizations.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}
+      </select>
+    </label> : <strong>{member?.name ?? "Bez přidělené organizace"}</strong>}
+    username={session.username ?? ""} role={member && (roles[member.role] ?? member.role)}
+    sections={sections.filter(section => section.view)} plants={ready?.plants}
+    canAddPlant={permits(["plants.manage"])} canManageModules={permits(["modules.manage"])}
+    notices={<>{notifications}{detailError && <p className="erp-alert" role="alert">{detailError}</p>}</>}
+    loading={!!selected && !ready && !detailError} busy={busy} signOut={signOut} />;
 }
 createRoot(document.getElementById("root")!).render(<App />);

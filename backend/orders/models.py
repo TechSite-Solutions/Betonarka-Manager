@@ -16,13 +16,24 @@ class Order(models.Model):
     status = models.CharField(max_length=16,choices=Status.choices,default=Status.DRAFT)
     confirmed_at = models.DateTimeField(null=True, blank=True)
     confirmed_by = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,null=True,blank=True,related_name="confirmed_orders")
+    pump_confirmed_at = models.DateTimeField(null=True, blank=True)
+    pump_confirmed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="confirmed_order_pumps"
+    )
     version = models.PositiveIntegerField(default=1)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     class Meta:
         ordering = ["scheduled_at","id"]
-        constraints = [models.CheckConstraint(condition=models.Q(confirmed_at__isnull=True,confirmed_by__isnull=True)|models.Q(confirmed_at__isnull=False,confirmed_by__isnull=False,status="planned"),name="orders_confirmation_valid")]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(confirmed_at__isnull=True,confirmed_by__isnull=True)|models.Q(confirmed_at__isnull=False,confirmed_by__isnull=False,status="planned"),name="orders_confirmation_valid"),
+            models.CheckConstraint(
+                condition=models.Q(pump_confirmed_at__isnull=True, pump_confirmed_by__isnull=True)
+                | models.Q(pump_confirmed_at__isnull=False, pump_confirmed_by__isnull=False),
+                name="orders_pump_confirmation_valid",
+            ),
+        ]
         indexes = [models.Index(fields=["organization","plant","scheduled_at"],name="orders_org_plant_time_idx")]
 
 
@@ -31,9 +42,13 @@ class PlannerItem(models.Model):
     id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
     plant=models.ForeignKey("core.Plant",on_delete=models.PROTECT,related_name="planner_items")
     day=models.DateField()
+    time=models.TimeField(null=True, blank=True)
     kind=models.CharField(max_length=8)
     priority=models.CharField(max_length=12)
     text=models.CharField(max_length=1000)
+    description=models.CharField(max_length=2000, blank=True, default="")
+    category=models.CharField(max_length=40, blank=True, default="")
+    color=models.CharField(max_length=8, default="none")
     closed=models.BooleanField(default=False)
     version=models.PositiveIntegerField(default=1)
     request_id=models.UUIDField()
@@ -49,8 +64,26 @@ class PlannerItem(models.Model):
             models.CheckConstraint(condition=models.Q(priority__in=["normal","reminder","urgent"]),name="orders_planner_item_priority"),
             models.CheckConstraint(condition=models.Q(version__gte=1),name="orders_planner_item_version"),
             models.UniqueConstraint(fields=["plant","request_id"],name="orders_planner_item_request"),
+            models.CheckConstraint(condition=models.Q(color__in=["none","green","orange","pink","yellow"]),
+                name="orders_planner_item_color"),
         ]
         indexes=[models.Index(fields=["plant","day"],name="orders_planner_plant_day_idx")]
+
+
+class PlannerBoardCell(models.Model):
+    """One shared note or checklist line, independently versioned."""
+
+    plant = models.ForeignKey("core.Plant", on_delete=models.PROTECT, related_name="planner_board_cells")
+    day = models.DateField()
+    slot = models.CharField(max_length=16)
+    text = models.CharField(max_length=4000, blank=True)
+    done = models.BooleanField(default=False)
+    version = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["plant", "day", "slot"], name="orders_board_unique_cell"),
+        ]
 
 
 class PlannerPreference(models.Model):

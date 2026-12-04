@@ -1,6 +1,6 @@
 """Internal plant calendar items, versioned and audited without copying note text into audit."""
 import re
-from datetime import date,timedelta
+from datetime import date,time,timedelta
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import transaction
 from core.models import Organization,ModuleState,AuditEvent
@@ -37,12 +37,34 @@ def fields(data):
         raise ValidationError("Neplatná priorita.")
     return day,priority,text_field(data,"text",1000,True)
 
+def time_value(value, kind):
+    if value in ("", None):
+        return None
+    if kind != "task" or not isinstance(value, str) or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", value):
+        raise ValidationError("Zadejte platný čas úkolu.")
+    return time.fromisoformat(value)
+
+
+TASK_COLORS = ("none", "green", "orange", "pink", "yellow")
+
+
+def task_labels(data, kind, current=None):
+    if kind != "task":
+        return "", "", "none"
+    description = text_field(data, "description", 2000) if "description" in data else (current.description if current else "")
+    category = text_field(data, "category", 40) if "category" in data else (current.category if current else "")
+    color = data.get("color", current.color if current else "none")
+    if color not in TASK_COLORS:
+        raise ValidationError("Vyberte platnou barvu úkolu.")
+    return description, category, color
+
+
 def state(row):
     return {"day":row.day.isoformat(),"kind":row.kind,"priority":row.priority,
-        "closed":row.closed,"version":row.version,"plant_id":str(row.plant_id)}
+        "time":row.time.strftime("%H:%M") if row.time else None, "closed":row.closed,"color":row.color,"version":row.version,"plant_id":str(row.plant_id)}
 
 def serialize(row):
-    return {"id":str(row.pk),**state(row),"text":row.text,"author":row.author.username,
+    return {"id":str(row.pk),**state(row),"text":row.text,"description":row.description,"category":row.category,"author":row.author.username,
         "updated_by":row.updated_by.username,"created_at":row.created_at.isoformat(),
         "updated_at":row.updated_at.isoformat()}
 
@@ -59,14 +81,20 @@ def detail(org,row):
         "before":e.before,"after":e.after,"reason":e.reason,"created_at":e.created_at.isoformat()} for e in events]}
 
 @transaction.atomic
-def weekly(actor,org,plant_id,week,page):
+def weekly(actor,org,plant_id,week,page,query="",kind=""):
     org=Organization.objects.select_for_update().get(pk=org.pk)
     plant=scope(actor,org,plant_id)
     start=day_value(week)
     if start.weekday()!=0:
         raise ValidationError("Vyberte pondělí platného týdne.")
-    records=list(PlannerItem.objects.filter(plant=plant,day__gte=start,day__lt=start+timedelta(days=7))
-        .select_related("author","updated_by")[(page-1)*50:page*50+1])
+    rows=PlannerItem.objects.filter(plant=plant,day__gte=start,day__lt=start+timedelta(days=7))
+    if kind:
+        if kind not in ("task", "note"):
+            raise ValidationError("Neplatný druh položky.")
+        rows=rows.filter(kind=kind)
+    if query:
+        rows=rows.filter(text__icontains=query)
+    records=list(rows.select_related("author","updated_by")[(page-1)*50:page*50+1])
     return {"plant_id":str(plant.pk),"week":start.isoformat(),"page":page,
         "items":[serialize(row) for row in records[:50]],"has_next":len(records)>50}
 
@@ -79,13 +107,25 @@ def create(actor,org,plant_id,data):
     if kind not in ("note","task"):
         raise ValidationError("Neplatný druh položky.")
     request_id=uuid_value(data.get("request_id"))
-    signature=fingerprint({"day":day.isoformat(),"priority":priority,"kind":kind,"text":text})
+    task_time=time_value(data.get("time"),kind)
+    values={"day":day.isoformat(),"priority":priority,"kind":kind,"text":text}
+    if task_time is not None:
+        values["time"]=task_time.strftime("%H:%M")
+    description,category,color=task_labels(data,kind)
+    if description:
+        values["description"]=description
+    if category:
+        values["category"]=category
+    if color!="none":
+        values["color"]=color
+    signature=fingerprint(values)
     existing=PlannerItem.objects.filter(plant=plant,request_id=request_id).select_related("author","updated_by").first()
     if existing is not None:
         if existing.author_id==actor.pk and existing.creation_fingerprint==signature:
             return existing,False
         raise ValidationError("Identifikátor požadavku byl již použit.")
-    row=PlannerItem.objects.create(plant=plant,day=day,kind=kind,priority=priority,text=text,
+    row=PlannerItem.objects.create(plant=plant,day=day,kind=kind,priority=priority,text=text,time=task_time,
+        description=description,category=category,color=color,
         request_id=request_id,creation_fingerprint=signature,author=actor,updated_by=actor)
     _audit(org,actor,"planner_item.created",row,after=state(row))
     return row,True
@@ -106,15 +146,19 @@ def change(actor,org,plant_id,item_id,data):
     reason=text_field(data,"reason",500,True)
     action=data.get("action")
     before=state(row)
-    text_changed=False
+    changed={}
     if action=="edit":
         if row.closed:
             raise ValidationError("Nejprve položku znovu otevřete.")
         day,priority,text=fields(data)
-        if (row.day,row.priority,row.text)==(day,priority,text):
+        task_time=time_value(data["time"],row.kind) if "time" in data else row.time
+        description,category,color=task_labels(data,row.kind,row)
+        updates=dict(day=day,priority=priority,text=text,time=task_time,description=description,category=category,color=color)
+        if all(getattr(row,key)==value for key,value in updates.items()):
             raise ValidationError("Nebyly provedeny žádné změny.")
-        text_changed=row.text!=text
-        row.day,row.priority,row.text=day,priority,text
+        changed={key+"_changed":getattr(row,key)!=updates[key] for key in ("text","description","category")}
+        for key,value in updates.items():
+            setattr(row,key,value)
         event="planner_item.changed"
     elif action=="close" and not row.closed:
         row.closed=True
@@ -126,6 +170,6 @@ def change(actor,org,plant_id,item_id,data):
         raise ValidationError("Neplatná změna stavu položky.")
     row.version+=1
     row.updated_by=actor
-    row.save(update_fields=["day","priority","text","closed","version","updated_by","updated_at"])
-    _audit(org,actor,event,row,before=before,after={**state(row),"text_changed":text_changed},reason=reason)
+    row.save(update_fields=["day","priority","text","time","description","category","color","closed","version","updated_by","updated_at"])
+    _audit(org,actor,event,row,before=before,after={**state(row),"text_changed":False,**changed},reason=reason)
     return detail(org,row)

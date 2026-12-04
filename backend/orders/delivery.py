@@ -7,10 +7,11 @@ from core.services import _audit
 from catalog.calculation import fingerprint,uuid_value
 from crm.services import text_field
 from .models import Order
-from .services import authorize,get_order,state,detail
+from .services import DISPATCH_FIELDS, authorize, clear_pump_confirmation, detail, dispatch_fields, get_order, public_delivery, state
 
 ADDRESS_FIELDS=("site_id","site_name","address")
 CONTACT_FIELDS=("contact_id","contact_name","phone","email")
+AUDITED_DELIVERY_FIELDS={"fraction": None, "pump_type": "none", "pump_length": None}
 
 def access(actor,org,order_id):
     authorize(actor,org,"orders.write")
@@ -52,7 +53,7 @@ def options(actor,org,order_id):
     reason=blocked(order)
     source=choices(order) if reason is None else None
     return {"order_id":str(order.pk),"version":order.version,"eligible":reason is None,"blocked_reason":reason,
-        "delivery":order.delivery,"choices":source,"source_fingerprint":fingerprint(source) if source is not None else None}
+        "delivery":public_delivery(order),"choices":source,"source_fingerprint":fingerprint(source) if source is not None else None}
 
 @transaction.atomic
 def change(actor,org,order_id,data):
@@ -60,12 +61,19 @@ def change(actor,org,order_id,data):
     order=access(actor,org,order_id)
     if type(data.get("version")) is not int or data["version"]!=order.version:
         raise ValidationError("Objednávka byla změněna. Načtěte ji znovu.")
-    reason=blocked(order)
-    if reason:
-        raise ValidationError(reason)
     reason=text_field(data,"reason",500,True)
     if data.get("confirm_delivery_change") is not True:
         raise ValidationError("Potvrďte změnu údajů dodání.")
+    return detail(apply_change(actor,org,order,data,reason))
+
+
+def apply_change(actor,org,order,data,reason):
+    authorize(actor,org,"orders.delivery.write")
+    if order.status==Order.Status.PLANNED:
+        authorize(actor,org,"orders.plan")
+    blocked_reason=blocked(order)
+    if blocked_reason:
+        raise ValidationError(blocked_reason)
     address_mode=data.get("address_mode")
     contact_mode=data.get("contact_mode")
     if address_mode not in ("keep","site","manual") or contact_mode not in ("keep","contact","main","manual"):
@@ -101,14 +109,35 @@ def change(actor,org,order_id,data):
         if email:
             validate_email(email)
         updated.update(contact_id=None,contact_name=name,phone=phone,email=email)
-    changed=[key for key in (*ADDRESS_FIELDS,*CONTACT_FIELDS) if current.get(key)!=updated.get(key)]
+    if "dispatch_fields" in data:
+        if not isinstance(data["dispatch_fields"],dict):
+            raise ValidationError("Neplatné doplňující údaje dodání.")
+        if data["dispatch_fields"] != {key: current.get(key) for key in DISPATCH_FIELDS}:
+            fields=dispatch_fields(data["dispatch_fields"])
+            if fields["pump_type"]=="none" and current.get("pump_notes"):
+                fields["pump_notes"]=""
+            if fields.get("pump_notes")=="" and "pump_notes" not in current:
+                del fields["pump_notes"]
+            updated.update(fields)
+    changed=[key for key in (*ADDRESS_FIELDS,*CONTACT_FIELDS,*DISPATCH_FIELDS) if current.get(key)!=updated.get(key)]
     if not changed:
         raise ValidationError("Nebyly provedeny žádné změny údajů dodání.")
     before=state(order)
     order.delivery=updated
+    update_fields=["delivery","version","updated_at"]
+    if order.pump_confirmed_at and ("pump_type" in changed or "pump_length" in changed or "address" in changed):
+        clear_pump_confirmation(order)
+        update_fields.extend(["pump_confirmed_at","pump_confirmed_by"])
     order.version+=1
-    order.save(update_fields=["delivery","version","updated_at"])
-    # Do not copy addresses, names, phone or email into the long-lived audit.
-    _audit(org,actor,"order.delivery_changed",order,before=before,
-        after={**state(order),"changed_delivery_fields":changed,"address_mode":address_mode,"contact_mode":contact_mode},reason=reason)
-    return detail(order)
+    order.save(update_fields=update_fields)
+    # Only structured delivery options belong in the permanent audit. Free-text fields stay redacted.
+    before_values={}
+    after_values={}
+    for key,default in AUDITED_DELIVERY_FIELDS.items():
+        if key in changed:
+            before_values[key]=current.get(key,default)
+            after_values[key]=updated.get(key,default)
+    _audit(org,actor,"order.delivery_changed",order,before={**before,"delivery_values":before_values},
+        after={**state(order),"changed_delivery_fields":changed,"delivery_values":after_values,
+               "address_mode":address_mode,"contact_mode":contact_mode},reason=reason)
+    return order

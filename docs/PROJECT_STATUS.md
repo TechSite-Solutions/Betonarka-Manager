@@ -1,5 +1,67 @@
 # Current project checkpoint
 
+## 2026-12-03 — Clear order times and late slots
+
+Day and week views use hourly rows through 18:00. Occupied rows show the exact time on each order card and grow independently by day. Orders or timed tasks after 18:00 add a row at their actual time in the relevant column. Users can enter any minute in the order form, including later deliveries through the out-of-hours action. Drag review uses the target row's time.
+
+## 2026-12-03 — Quick moves and external pump confirmation
+
+The order offers a schedule-only quick move. Day and week views support dropping a movable card into an hour or onto a day heading. The review confirms the selected customer, quantity, concrete, pump and both terms before one versioned save. Dropping onto a time row proposes the displayed time. A day heading keeps the current time. The existing controls for customer-confirmed orders and transport and production reservations still apply.
+
+Orders with a rented pump start with supplier confirmation pending. Authorized staff record and may revoke the supplier's confirmation. A changed term, delivery address, pump type or boom length clears the confirmation. Order and plan views display the pending state. Pending supplier confirmation blocks customer confirmation and vehicle departure. The pump note is stored with delivery details and its text is redacted in audit.
+
+## 2026-12-03 — Values in order history
+
+The order dialog compares the previous and new Czech display values for the delivery time, status and customer confirmation. New delivery corrections record changes to fraction, pump type and boom length in the audit. Earlier delivery records without values retain their field labels. Free-text addresses, contacts and notes are redacted.
+
+## 2026-12-03 — Unified order editing
+
+The order dialog accepts schedule, delivery and internal status changes together. An atomic operation checks the order version, applicable plant permissions and operational dependencies. Routine saves have a system audit reason and status changes require the editor's reason. Recording customer confirmation uses the existing dedicated permission.
+
+## 2026-12-03 — Readable order history
+
+The order dialog summarizes creation, delivery corrections, schedule and status changes, confirmations and legacy imports. Delivery fields have Czech names.
+
+## 2026-12-03 — Demo weekly dispatch actions in local ERP
+
+The weekly plan has fourteen editable checklist rows, daily note fields and weekly priority notes with automatic saving. Timed tasks appear with the orders in each hour. Untimed tasks have their own section below the grid. Task forms support details, categories, colors and rescheduling. Print settings offer a separate export including internal tasks and notes.
+
+## 2026-12-03 — Concrete options grouped in the order form
+
+The new-order dialog places fraction and pump directly below concrete class and quantity. The driver note follows the delivery contact fields.
+
+## 2026-12-03 — Common ERP navigation and populated local catalog
+
+The planner, production and remaining modules use the same light navigation and keep organization and account controls in the sidebar. The local DefBeton catalog contains 110 supplier products, including 21 concrete variants. The import recorded 107 published net prices with their source and left three products without a fixed price.
+
+## 2026-12-03 — Demo-style order and planner dialogs verified locally
+
+Calendar slots and the searchable order list use the same order dialogs. Order details open read-only. Staff with appropriate grants can edit the delivery fields, change the status or move the delivery with an audit reason. From a slot, staff can select a customer and concrete grade, review the calculated price and save a draft in the same dialog. The separate notes view and timed tasks use the shared ERP planner-item records. All 174 isolated backend tests and ten local Chromium scenarios passed. The local Docker workspace applied the optional task-time migration.
+
+## 2026-12-03 — Demo-style ERP weekly planner verified locally
+
+The full-width planner now shows aligned hours in each weekday, stacked weekend schedules, delivery cards with status colors, and a rail for weekly tasks and notes. Hourly cells open the ERP order editor with the plant, delivery date and time preset. All ten local Chromium scenarios and the isolated frontend build passed.
+
+## 2026-12-03 — ERP workspace and first-run guidance verified
+
+The local Docker ERP now has a styled sign-in screen, a workspace with separate views for available modules and an overview that guides new owners to setup. The entry points follow the selected organization and its grants. All nine local Chromium scenarios and the isolated frontend build passed.
+
+## 2026-12-03 — dedicated Docker disk verified on Windows
+
+A separate WSL 2 distribution runs the Docker development stack from its own VHDX. The Windows launcher and the ERP's loopback URL are documented in [ERP development](ERP-DEVELOPMENT.md). The PostgreSQL cluster identity and all 46 applied migrations survived a restart of the distro. Isolated Compose validation passed with 173 backend tests and the frontend build. Exact-source GitHub CI for O-02C remains pending.
+
+## 2026-12-03 — O-02C reservation editing verified locally
+
+Dispatchers with scoped planning rights can edit a reserved trip before departure. The change retains the order, validates resource conflicts and grade allocation, requires both versions and a reason, and records an audit event. Confirmed orders retain their grade and volume until confirmation is withdrawn.
+
+The local changes are based on `f107968ee445b78b4a0a00b8c5bfdbbd04b86c73`. Windows checks passed with 173 backend tests, eight Chromium scenarios and six parser tests. The TypeScript check, Vite build, migration drift check and both Compose configuration checks passed. The local ERP restarted and responded through Vite. Exact-source GitHub CI remains pending.
+
+## 2026-12-03 — O-02B.3 verified and Windows development checkout running
+
+Exact ERP commit `f107968ee445b78b4a0a00b8c5bfdbbd04b86c73` passed the backend, frontend, Compose and Chromium jobs. [GitHub Actions run 47130255450](https://github.com/TechSite-Solutions/Betonarka-Manager/actions/runs/47130255450)
+
+The local Windows checkout ran the ERP on native PostgreSQL 17.12 with 169 backend tests and 7 Chromium scenarios passing. The frontend build and its six parser tests passed. The original planner also ran on Windows after fixing Czech console encoding and stale search totals. O-02C is the next ERP phase. Docker Desktop failed during WSL bootstrap on this computer, so local container execution is pending.
+
 ## 2026-12-03 — O-02B.3 core acceptance VERIFIED; final grade UX and coverage refinement
 Exact tested SHA `60eda06156bb1d905ada43e87e39427a6c02bc8c`: [run 47129077217](https://github.com/TechSite-Solutions/Betonarka-Manager/actions/runs/47129077217) and [run 47129065270](https://github.com/TechSite-Solutions/Betonarka-Manager/actions/runs/47129065270) completed SUCCESS all four jobs. Native 169/169 in 34.172s (job 144333493706), isolated 169/169 in 26.851s (job 144333494145), six parser tests per build, Compose exits 0/0. Chromium 7/7 in 35.251s (job 144333493935) and 30.788s (job 144333445094), both B.3 booking markers; observed concurrent distinct-resource grade cap and actual upgrade with historical record preserved. Added one-click quantity suggestion (minimum of current selected-grade remaining, aggregate remaining and selected mixer capacity, in integer thousandths), per-grade remaining hint, revision-scoped grade data and same-order refresh; no automatic booking or capacity/availability guarantee. Extended existing grade booking tests, not new redundant browser methods: foreign/nonconcrete/reader denial, partial delivery reopens only the affected grade, and browser suggestion 6, 8, 2 with no writes before submit. Expected 169 backend, 7 browser; exact new-code CI pending. No new migration, no production/stock/finance changes. O-02C design prepared below; implement only after this final B.3 checkpoint is green. Preserve main and gh-pages; no merge/deploy.
 

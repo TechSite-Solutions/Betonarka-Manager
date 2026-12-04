@@ -10,7 +10,11 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 from core.admin_views import scoped,fail
 from core.models import Organization
+from catalog.calculation import uuid_value
 from .calendar import projection
+from .models import PlannerItem
+from .planner_board import cells_for_week
+from .planner_notes import scope as notes_scope
 
 FILTERS={"active":"Nezrušené","all":"Všechny","draft":"Rozpracované","planned":"Interně naplánované","cancelled":"Zrušené"}
 MODES={"day":"Denní","week":"Týdenní","month":"Měsíční"}
@@ -63,8 +67,40 @@ def day_html(day,selected):
     return format_html("<section><h2>{}</h2><p>Objednávky dle filtru: {} · Plán: {} m³ · Rozpracováno: {} m³ · Neúplný objem: {}</p>{}</section>",
         dmy(day["date"]),count(day,selected),decimal(day["planned_m3"]),decimal(day["draft_m3"]),day["unclassified"],table)
 
+def planner_html(actor,org,plant_id,plan):
+    plant=notes_scope(actor,org,uuid_value(plant_id))
+    start=date.fromisoformat(plan["start"])
+    end=date.fromisoformat(plan["until_exclusive"])
+    week=start-timedelta(days=start.weekday())
+    cells=cells_for_week(plant,week).exclude(text="")
+    rows=[]
+    for cell in cells:
+        if cell.slot.startswith("check-"):
+            label=("☑ " if cell.done else "☐ ")+"Úkol týdne "+cell.slot.split("-")[1]
+        elif cell.slot=="daily":
+            if not start<=cell.day<end:
+                continue
+            label="Poznámky "+dmy(cell.day.isoformat())
+        else:
+            label="Velmi důležité" if cell.slot=="important" else "Nezapomeň"
+        rows.append((label,cell.text))
+    items=list(PlannerItem.objects.filter(plant=plant,day__gte=start,day__lt=end).order_by("day","time","id")[:501])
+    if len(items)>500:
+        raise ValidationError("Příliš mnoho položek pro tento výtisk. Zvolte kratší období.")
+    for item in items:
+        label=("☑ " if item.closed else "☐ ")+"Úkol" if item.kind=="task" else "Poznámka"
+        label+=" "+dmy(item.day.isoformat())
+        if item.time:
+            label+=" "+item.time.strftime("%H:%M")
+        rows.append((label,item.text+("\n"+item.description if item.description else "")))
+    if not rows:
+        return ""
+    content=format_html_join("",'<tr><th scope="row">{}</th><td style="white-space:pre-wrap">{}</td></tr>',rows)
+    return format_html("<section><h2>Interní úkoly a poznámky</h2><table>{}</table></section>",content)
+
+
 @transaction.atomic
-def printable(actor,org,plant_id,anchor,view,selected):
+def printable(actor,org,plant_id,anchor,view,selected,include_planner=False):
     if selected not in FILTERS:
         raise ValidationError("Neplatný filtr tisku.")
     org=Organization.objects.select_for_update().get(pk=org.pk)
@@ -80,11 +116,13 @@ def printable(actor,org,plant_id,anchor,view,selected):
         content=format_html("<table><thead><tr><th>Datum</th><th>Objednávky dle filtru</th><th>Plán m³</th><th>Rozpracováno m³</th><th>Neúplný objem</th></tr></thead><tbody>{}</tbody></table>",rows)
     else:
         content=format_html_join("","{}",((day_html(d,selected),) for d in plan["days"]))
+    planner=planner_html(actor,org,plant_id,plan) if include_planner and view!="month" else ""
+    privacy="Kontakty, adresy a ceny nejsou součástí výtisku." if include_planner and view!="month" else "Kontakty, adresy, ceny a interní poznámky nejsou součástí výtisku."
     # Only static HTML and escaped values; no scripts, embedded resources or raw order payload.
     return ("<!doctype html><html lang=\"cs\"><head><meta charset=\"utf-8\"><title>Plán betonárky – tisk</title>"+STYLE+
         "</head><body><p class=\"screen-only\">Tisk nebo uložení do PDF: Ctrl+P (nebo nabídka prohlížeče). Po použití kartu zavřete.</p>"+
-        str(title)+"<p>Interní plán, nikoli potvrzení objednávky nebo doklad výroby. Objemy betonu jsou dle stavu bez ohledu na filtr; starší nezařazené položky mohou být neúplné. Kontakty, adresy, ceny a interní poznámky nejsou součástí výtisku.</p>"+
-        str(content)+"</body></html>")
+        str(title)+"<p>Interní plán, nikoli potvrzení objednávky nebo doklad výroby. Objemy betonu jsou dle stavu bez ohledu na filtr; starší nezařazené položky mohou být neúplné. "+privacy+"</p>"+
+        str(content)+str(planner)+"</body></html>")
 
 @never_cache
 @require_GET
@@ -94,7 +132,7 @@ def print_calendar(request,organization_id):
         return error
     try:
         html=printable(request.user,org,request.GET.get("plant"),request.GET.get("date"),
-            request.GET.get("view"),request.GET.get("status","active"))
+            request.GET.get("view"),request.GET.get("status","active"),request.GET.get("planner")=="1")
     except (PermissionDenied,ValidationError) as exc:
         return fail(exc)
     response=HttpResponse(html,content_type="text/html; charset=utf-8")

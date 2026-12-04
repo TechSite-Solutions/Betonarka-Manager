@@ -1,6 +1,111 @@
 # Validation and evidence
 
-## Current gate — O-02B.3 final UX validation pending
+## Dispatch planner branch snapshot
+
+The Windows Chromium suite passed all ten scenarios in 128.430 seconds, including hourly slots, the late delivery row, supplier pump confirmation and the drag review. The static planner passed the Czech locale, storage key, required forms, JavaScript syntax and Python launcher checks.
+
+The isolated Docker backend passed 180 tests in 121.639 seconds and reported no migration drift. The frontend passed six parser tests, TypeScript checking and the Vite build. Both jobs exited with code 0. Vite reported a nonblocking bundle-size warning.
+
+## 2026-12-03 — Hourly rows with independent heights
+
+Chromium passed the planner workflow in 25.212 seconds. It checked the 13 regular hourly rows, the distinct 08:30 and 08:45 cards in one hour, omission of the repeated slot label and independent heights in the surrounding weekday columns. A new order kept the selected 17:25 time, 18:00 appeared once on its card, and moving to 19:45 created a day-local late row. The live Wednesday order showed 09:30 once, with the corresponding rows in adjacent columns at their normal heights.
+
+The isolated frontend passed all six parser tests, TypeScript checking and the Vite build. Vite reported a nonblocking bundle-size warning.
+
+## 2026-12-03 — Clear order times and late slots
+
+Chromium passed the planner workflow in 25.060 seconds. The browser checked exact 08:30 and 08:45 labels on both cards in the same row, stacking without inner scrolling, alignment across weekdays and a regular closing row at 18:00. It created a new 18:05 order through the out-of-hours form and saw the additional row. Moving the order removed the unused late row. The scenario also checked the exact 17:30 target in the drag review. The live local order at 09:30 appeared in the 09:30 row with its full card visible.
+
+The isolated frontend passed all six parser tests, TypeScript checking and the Vite build. Vite reported a nonblocking bundle-size warning.
+
+## 2026-12-03 — Quick moves and external pump confirmation
+
+Chromium passed the planner workflow in 24.630 seconds. The browser created an order with a separate pump note, recorded the supplier confirmation, dragged the order into another hour and reviewed the customer, concrete, volume, pump and both terms. Cancelling preserved the original slot. Confirming moved the order, returned the pump to pending and preserved its note. The live local planner previewed an hour shift with the original minute intact. The preview was dismissed.
+
+The isolated Docker backend applied orders.0009_pump_confirmation, found no migration drift and passed 180 tests in 120.279 seconds. The order tests cover plant and role scope, stale versions, the supplier record and confirmation invalidation. The transport tests cover the customer-confirmation and departure gates, including an external pump with no internal pump reservation. Six frontend parser tests, TypeScript checking and the Vite build passed. Vite reported a nonblocking bundle-size warning. The migration also applied in the local development database and the health endpoint returned ok.
+
+## 2026-12-03 — Values in order history
+
+The targeted run passed 33 tests in 52.185 seconds. The Chromium planner checked both dates and times, displayed the boom change from 42 m to 43 m and verified the author and time. The imported-order scenario checked the Czech status change from draft to cancelled. API tests checked that corrections preserve both structured snapshots and omit the original and updated private text. The authenticated local planner displayed past schedule changes and the unavailable-values message on an older boom correction.
+
+The isolated Docker backend passed 178 tests in 111.220 seconds and detected no migration drift. The frontend passed six parser tests, TypeScript checking and the Vite build with a nonblocking bundle-size warning. Both jobs exited with code 0.
+
+## 2026-12-03 — Unified order editing
+
+The targeted run passed 33 tests, including two Chromium scenarios. The planner scenario saved the delivery time and pump length together from one form, opened the same form from the quick-move control and checked readable history. The imported-order scenario checked cancellation with a reason and preserved source history. The API regression checked scoped permissions, all-or-nothing saves, safe audit entries and stale-version rejection.
+
+The isolated Docker backend passed 178 tests and detected no migration drift. The frontend passed six parser tests, TypeScript checking and the Vite build. Vite emitted a nonblocking bundle-size warning. After restart, the authenticated local planner opened the single editor with the delivery address and save button.
+
+## 2026-12-03 — Readable order history
+
+The Chromium calendar scenario passed in 19.941 seconds. Its order workflow records creation, rescheduling and a pump-length correction, then checks the Czech action labels, author and time for each entry. The history contains no raw payload, field codes or reasons. The isolated frontend build passed TypeScript and six parser tests. The local Docker frontend served the updated order dialog after restart.
+
+## 2026-12-03 — Published demo dispatch workflow
+
+Verified the published demo source and compared its weekly board to the ERP. The isolated backend passed 177 tests in 132.970 seconds, including the scoped and versioned board cells, overdue preview protection and escaped optional print content. The isolated frontend passed six parser tests, TypeScript checking and the Vite build. Vite emitted a nonblocking bundle-size warning.
+
+The Windows Chromium suite passed all ten scenarios in 139.523 seconds. The calendar scenario checks autosave of daily and weekly notes and checklist state, hourly task metadata and completion, moving an untimed task to the following day, and the empty-time order form outside the schedule.
+
+The local Docker backend applied `orders.0008_planner_board` and returned a healthy result. The authenticated plan showed fourteen checklist rows, seven daily note fields, a blank time in the untimed task form and the opt-in print link.
+
+## 2026-12-03 — New-order field layout
+
+The calendar Chromium scenario passed in 20.737 seconds. It checks that fraction and pump share the row below quantity and precede the delivery address, then creates and moves the order using the existing workflow. The isolated frontend build passed TypeScript and all six parser tests. The local Docker frontend served the updated form after restart.
+
+## 2026-12-03 — Shared workspace and DefBeton catalog
+
+All ten local Chromium scenarios passed in 144.660 seconds with the shared workspace. The calendar scenario compares the sidebar across planner and production routes at desktop and mobile widths. After adding catalog filtering, the five catalog tests and the calendar scenario passed in 21.676 seconds. The isolated frontend build passed with TypeScript and six parser tests.
+
+The local Docker import used the public DefBeton catalog through the existing catalog and pricing services. A fresh database read verified all 110 products and 107 net prices, and a repeated preflight found zero remaining rows to add. In the authenticated ERP, both the catalog's concrete category and the new-order picker showed all 21 variants. A read-only pricing preview used the imported price.
+
+
+## 2026-12-03 — ERP order and planner dialogs
+
+The isolated Docker backend passed 174 tests in 306.613 seconds. Django applied `orders.0007_planner_item_time` and detected no migration drift. The frontend passed six parser tests, TypeScript checking and the Vite build. Both isolated jobs exited with code 0.
+
+The Windows Chromium and PostgreSQL suite passed all ten scenarios in 161.058 seconds. The calendar scenario verifies opening and closing read-only order details with focus restored, preserving the selected slot in both creation paths, reviewing prices, saving a concrete draft with delivery details, moving it an hour, finding it in the orders list, and opening a searched note. It also checks a timed task and its completion. The backend regression covers missing or stale input, restricted access, transaction rollback, exact replay and redacted corrections.
+
+The separate local Docker stack applied the migration and returned a healthy response on port 5175. In the authenticated DefBeton workspace, the creation dialog opened with the selected local date and time. The active catalog was empty during that check. Saved-order workflows were verified against the synthetic test database.
+
+## 2026-12-03 — Demo-style weekly dispatch in the ERP
+
+The isolated Docker frontend job passed six parser tests, TypeScript checking and the Vite build. Local Chromium and PostgreSQL passed all ten scenarios in 128.758 seconds. The added scenario checks the seven day columns, aligned weekday hours, narrow-screen scrolling, a daily note, creation and completion of a weekly task, opening an existing order, and saving a new Saturday order with the selected plant and delivery time.
+
+The local Docker frontend served the updated planner after restart. The authenticated DefBeton workspace displayed the weekly board, both weekend schedules, the notes rail and the print link.
+
+## 2026-12-03 — ERP workspace presentation and first-run setup
+
+The isolated Docker frontend job passed six parser tests, TypeScript checking and the Vite build. The local PostgreSQL Chromium suite passed all nine scenarios in 116.477 seconds. The new mobile scenario checks signing in, selecting an empty organization, creating its first synthetic plant, opening its module settings and fitting the screen without horizontal overflow. Existing order and transport scenarios use the workspace navigation.
+
+After restarting the development frontend, port 5175 served the new workspace sources, stylesheet and WebP image. A desktop visual check used a synthetic overview and confirmed that the sign-in image loaded. The current local portal also showed the new overview and the module setup shortcut.
+
+## 2026-12-03 — dedicated WSL Docker environment verified
+
+Docker Engine 29.10.1 and Compose v5.8.1 ran in the dedicated Windows WSL 2 distro. After a controlled distro restart, the PostgreSQL cluster identity and its 46 Django migrations matched the original values. PostgreSQL used the named volume on the distro's ext4 disk. All three development containers passed their health checks, and the ERP page and proxied health endpoint responded from Windows.
+
+The repository's isolated Compose configuration ran against the local O-02C working tree on baseline `f107968ee445b78b4a0a00b8c5bfdbbd04b86c73`. The backend passed 173 tests in 102.819 seconds. The frontend build completed and both jobs returned zero. The test network and volume were removed after the run. The separate Docker Desktop-specific PowerShell helper and exact-source GitHub CI remain pending.
+
+## 2026-12-03 — O-02C verified on Windows
+
+Tested the local O-02C changes on top of `f107968ee445b78b4a0a00b8c5bfdbbd04b86c73` against native PostgreSQL 17.12.
+
+- Django system, migration and migration drift checks passed. The transport suite passed 28 tests in 16.727 seconds. The full backend suite passed 173 tests in 131.728 seconds.
+- The edit tests cover excluding the trip from recalculation, conflict checks for all three resource types, plant and role checks, CSRF, stale and repeated requests, cancellation, confirmation, departure and competing edits against the same grade.
+- All eight Chromium scenarios passed in 102.810 seconds. O-02C verified explicit review, discard, a resource conflict, an in-place save and a stale edit followed by reload.
+- All six parser tests, the TypeScript check and the Vite build passed. Both Compose configurations parsed. After restarting Django, Vite returned HTTP 200 for the ERP and its health endpoint.
+- Exact-source GitHub CI remains pending. Local Compose runtime evidence is recorded above.
+
+## 2026-12-03 — O-02B.3 final UX validation verified
+
+Exact ERP commit `f107968ee445b78b4a0a00b8c5bfdbbd04b86c73` passed the backend, frontend, Compose and Chromium jobs. [GitHub Actions run 47130255450](https://github.com/TechSite-Solutions/Betonarka-Manager/actions/runs/47130255450)
+
+Local Windows results with Python 3.12.10, Django 5.2.20 and PostgreSQL 17.12
+
+- Django system check, fresh migrations and migration drift check passed. The backend suite passed 169 tests in 140.740 seconds.
+- Playwright Chromium passed 7 ERP scenarios in 99.486 seconds, including the O-02B.3 grade selection and booking scenario.
+- All six legacy parser tests, the TypeScript check and the Vite build passed. Loopback health and browser session checks returned HTTP 200.
+- The original planner passed order creation, pump validation, rescheduling, editing, search count and volume, task and note persistence, JSON export and import, and the print command. The Windows batch entry point started in a redirected console with the system's normal encoding settings.
+- Both Compose configurations parsed. Local Compose runtime validation is pending because Docker Desktop failed during its WSL bootstrap. The ERP backend, frontend and CI inputs matched the tested commit.
 
 ## 2026-12-03 — O-02B.3 core acceptance VERIFIED; final grade UX and coverage refinement
 Exact tested SHA `60eda06156bb1d905ada43e87e39427a6c02bc8c`: [run 47129077217](https://github.com/TechSite-Solutions/Betonarka-Manager/actions/runs/47129077217) and [run 47129065270](https://github.com/TechSite-Solutions/Betonarka-Manager/actions/runs/47129065270) completed SUCCESS all four jobs. Native 169/169 in 34.172s (job 144333493706), isolated 169/169 in 26.851s (job 144333494145), six parser tests per build, Compose exits 0/0. Chromium 7/7 in 35.251s (job 144333493935) and 30.788s (job 144333445094), both B.3 booking markers; observed concurrent distinct-resource grade cap and actual upgrade with historical record preserved. Added one-click quantity suggestion (minimum of current selected-grade remaining, aggregate remaining and selected mixer capacity, in integer thousandths), per-grade remaining hint, revision-scoped grade data and same-order refresh; no automatic booking or capacity/availability guarantee. Extended existing grade booking tests, not new redundant browser methods: foreign/nonconcrete/reader denial, partial delivery reopens only the affected grade, and browser suggestion 6, 8, 2 with no writes before submit. Expected 169 backend, 7 browser; exact new-code CI pending. No new migration, no production/stock/finance changes. O-02C design prepared below; implement only after this final B.3 checkpoint is green. Preserve main and gh-pages; no merge/deploy.

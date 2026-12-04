@@ -1,6 +1,14 @@
 # Autonomous continuation / Start here
 
-Repository TechSite-Solutions/Betonarka-Manager, branch feature/erp-foundation, draft PR #2. Public synthetic-only repository; main and gh-pages frozen. Product Betonarka-Manager, ZEMAN external read-only integration target. Current checkpoint 2026-12-03.
+## 2026-12-03 — Clear order times and late slots
+
+The local day and week views show hourly rows from 06:00 through 18:00. An occupied row shows each order's exact time on its card and expands only within its day column. Add a later delivery using Objednávka mimo rozvrh. The plan appends a row at its saved time for that day. Dropping onto a time row proposes that row's time. Dropping onto a day heading keeps the current time.
+
+## 2026-12-03 — Quick moves and external pump confirmation
+
+Apply orders.0009_pump_confirmation before opening the updated ERP. Use Rychlý přesun in the order or drag a movable card onto an hour or day in the calendar. The review shows company, concrete, volume, pump and both terms. Confirm to save. The pump supplier's confirmation is entered in the order by a staff member with orders.confirm. Changing the term, address, pump type or boom length requires a new supplier confirmation. The supplier note is separate from the driver note.
+
+Repository TechSite-Solutions/Betonarka-Manager. The dispatch planner work is on feature/dispatch-planner-improvements, based on feature/erp-foundation. Draft PR #2 tracks the foundation branch. Public synthetic-only repository; main and gh-pages frozen. Product Betonarka-Manager, ZEMAN external read-only integration target. Current checkpoint 2026-12-03.
 
 ## Read order
 1. [Agent rules](../AGENTS.md)
@@ -11,6 +19,24 @@ Repository TechSite-Solutions/Betonarka-Manager, branch feature/erp-foundation, 
 6. [Database](DATABASE.md), [API](API.md), [deployment boundaries](PRIVATE_DEPLOYMENT.md), [demo](GITHUB_PAGES_DEMO.md)
 
 ## First unfinished task
+
+Use Upravit in the order dialog to edit the schedule and permitted delivery details from one form. A status change asks for a reason. The calendar reschedule icon opens the same form with its time shortcuts expanded.
+
+Order history shows the action, its time in Prague and its author. It compares old and new delivery times, status and customer confirmation, plus fraction, pump type and boom length for newly recorded corrections. Earlier delivery entries without recorded values identify the field. Free-text delivery values remain redacted.
+
+The published demo is the reference for the weekly board workflow. The local ERP uses shared PostgreSQL board cells, the existing planner-item permissions and versioned writes. Apply `orders.0008_planner_board` before opening the updated ERP board.
+
+In the new-order form, fraction and pump sit next to each other immediately below concrete class and quantity. The driver note is below the delivery contact fields.
+
+The signed-in ERP uses one light sidebar across modules. The DefBeton catalog was populated in the local Docker database from public supplier pages. The category filter applies before pagination in the catalog and in the concrete order picker.
+
+The ERP now opens order and planner-item dialogs over the current view. The quick order form needs an active CRM customer and an active concrete catalog item with a usable price. Use the existing calculation path for multi-line orders. Apply `orders.0007_planner_item_time` before testing timed planner tasks.
+
+The locally verified ERP planner opens at `/#plan` for authorized users. `Můj den` and `Poznámky` are also available from the workspace. The calendar uses existing scoped order and planner-item records. See [Testing](TESTING.md) for the browser checks.
+
+The ERP workspace presentation is verified locally. When testing a fresh organization, start from Přehled and follow the plant and module setup shortcuts. Desktop and mobile verification is recorded in [Testing](TESTING.md).
+
+O-02C predeparture reservation editing is implemented and verified on the local Windows checkout. Revalidate the exact source in GitHub CI before any merge or release. Windows development and isolated Compose validation now run in the dedicated `Betonarka-Manager-Docker` WSL distribution. The launcher and restart evidence are documented in [ERP development](ERP-DEVELOPMENT.md). The Docker Desktop-specific PowerShell helper remains a separate validation item. See the [project checkpoint](PROJECT_STATUS.md) and [test evidence](TESTING.md).
 
 ## 2026-12-03 — O-02B.3 core acceptance VERIFIED; final grade UX and coverage refinement
 Exact tested SHA `60eda06156bb1d905ada43e87e39427a6c02bc8c`: [run 47129077217](https://github.com/TechSite-Solutions/Betonarka-Manager/actions/runs/47129077217) and [run 47129065270](https://github.com/TechSite-Solutions/Betonarka-Manager/actions/runs/47129065270) completed SUCCESS all four jobs. Native 169/169 in 34.172s (job 144333493706), isolated 169/169 in 26.851s (job 144333494145), six parser tests per build, Compose exits 0/0. Chromium 7/7 in 35.251s (job 144333493935) and 30.788s (job 144333445094), both B.3 booking markers; observed concurrent distinct-resource grade cap and actual upgrade with historical record preserved. Added one-click quantity suggestion (minimum of current selected-grade remaining, aggregate remaining and selected mixer capacity, in integer thousandths), per-grade remaining hint, revision-scoped grade data and same-order refresh; no automatic booking or capacity/availability guarantee. Extended existing grade booking tests, not new redundant browser methods: foreign/nonconcrete/reader denial, partial delivery reopens only the affected grade, and browser suggestion 6, 8, 2 with no writes before submit. Expected 169 backend, 7 browser; exact new-code CI pending. No new migration, no production/stock/finance changes. O-02C design prepared below; implement only after this final B.3 checkpoint is green. Preserve main and gh-pages; no merge/deploy.

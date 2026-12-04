@@ -61,6 +61,116 @@ class TransportTests(TestCase):
         self.assertEqual(r.status_code,201,r.content)
         return r.json()
 
+    def edit_payload(self, trip, **changes):
+        return {
+            "version": trip["version"],
+            "order_version": trip["order_version"],
+            "mixer_id": trip["mixer_id"],
+            "driver_id": trip["driver_id"],
+            "pump_id": trip["pump_id"],
+            "starts_local": trip["starts_local"],
+            "ends_local": trip["ends_local"],
+            "quantity_m3": trip["quantity_m3"],
+            "product_id": trip["planned_grade"]["product_id"],
+            "reason": "Synthetic dispatch adjustment",
+            **changes,
+        }
+
+    def test_edit_excludes_own_interval_and_volume_and_audits_once(self):
+        self.client.force_login(self.staff)
+        first = self.book()
+        self.book(self.payload(start="2027-01-05T10:00", end="2027-01-05T12:00"))
+        path = self.base + "trips/" + first["id"] + "/edit/"
+        self.assertEqual(self.post(path, self.edit_payload(first)).status_code, 400)
+        data = self.edit_payload(first, starts_local="2027-01-05T08:30",
+            driver_id=str(self.resources["D2"].pk), pump_id="")
+        response = self.post(path, data)
+        self.assertEqual(response.status_code, 200, response.content)
+        edited = response.json()
+        self.assertEqual(edited["id"], first["id"])
+        self.assertEqual(edited["order_id"], first["order_id"])
+        self.assertEqual(edited["order_version"], first["order_version"])
+        self.assertEqual(edited["version"], first["version"] + 1)
+        self.assertEqual(edited["starts_local"], data["starts_local"])
+        self.assertEqual(edited["driver_id"], data["driver_id"])
+        self.assertIsNone(edited["pump_id"])
+        self.assertEqual(edited["quantity_m3"], first["quantity_m3"])
+        self.assertEqual(self.post(path, data).status_code, 400)
+        self.assertEqual(Trip.objects.count(), 2)
+        event = AuditEvent.objects.get(action="transport.trip_changed", object_id=first["id"])
+        self.assertEqual(event.actor, self.staff)
+        self.assertEqual(event.reason, data["reason"])
+        self.assertEqual(event.before["driver_id"], first["driver_id"])
+        self.assertEqual(event.after["driver_id"], edited["driver_id"])
+        self.assertEqual(event.after["version"], edited["version"])
+        self.assertNotIn("customer_name", event.after)
+
+    def test_edit_rejects_conflict_invalid_scope_and_cancelled_trip(self):
+        self.client.force_login(self.staff)
+        first = self.book()
+        self.book(self.payload(order=1, mixer="M2", driver="D2", pump="P2"))
+        path = self.base + "trips/" + first["id"] + "/edit/"
+        data = self.edit_payload(first, starts_local="2027-01-05T08:30")
+        for field, value in {
+            "mixer_id": self.resources["M2"].pk, "driver_id": self.resources["D2"].pk,
+            "pump_id": self.resources["P2"].pk,
+        }.items():
+            with self.subTest(field=field):
+                response = self.post(path, {**data, field: str(value)})
+                self.assertEqual(response.status_code, 400, response.content)
+                self.assertIn("již má rezervaci", response.json()["error"])
+        for invalid in (
+            {"reason": ""}, {"order_version": 1}, {"quantity_m3": "8.001"},
+            {"product_id": str(uuid4())}, {"order_id": str(self.orders[1].pk)},
+            {"product_id": ""}, {"ends_local": "2027-01-05T07:00"},
+        ):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(self.post(path, {**data, **invalid}).status_code, 400)
+        self.assertEqual(self.post(path, {**data, "mixer_id": str(self.other_mixer.pk)}).status_code, 404)
+        wrong_plant = self.other_base + "trips/" + first["id"] + "/edit/"
+        self.assertEqual(self.post(wrong_plant, data).status_code, 403)
+        self.client.force_login(self.reader)
+        self.assertEqual(self.post(path, data).status_code, 403)
+        self.client.force_login(self.outside)
+        self.assertEqual(self.post(path, data).status_code, 404)
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.owner)
+        self.assertEqual(self.post(path, data, client).status_code, 403)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.post(wrong_plant, data).status_code, 404)
+        cancelled = self.post(self.base + "trips/" + first["id"] + "/cancel/",
+            {"version": first["version"], "reason": "Synthetic cancellation"})
+        self.assertEqual(cancelled.status_code, 200, cancelled.content)
+        self.assertEqual(self.post(path, {**data, "version": cancelled.json()["version"]}).status_code, 400)
+        self.assertFalse(AuditEvent.objects.filter(action="transport.trip_changed").exists())
+
+    def test_edit_confirmed_trip_preserves_grade_and_volume_and_stops_at_departure(self):
+        self.client.force_login(self.owner)
+        first = self.book()
+        self.book(self.payload(start="2027-01-05T10:00", end="2027-01-05T12:00"))
+        confirmation = self.confirm()
+        self.assertEqual(confirmation.status_code, 200, confirmation.content)
+        order_version = confirmation.json()["version"]
+        path = self.base + "trips/" + first["id"] + "/edit/"
+        transition = self.edit_payload(first, starts_local="2027-01-05T08:15")
+        self.assertEqual(self.post(path, transition).status_code, 400)
+        transition["order_version"] = order_version
+        for change in ({"quantity_m3": "7"}, {"product_id": str(uuid4())}):
+            response = self.post(path, {**transition, **change})
+            self.assertEqual(response.status_code, 400, response.content)
+            self.assertIn("odvolejte potvrzení", response.json()["error"])
+        response = self.post(path, transition)
+        self.assertEqual(response.status_code, 200, response.content)
+        edited = response.json()
+        self.assertTrue(edited["order_confirmed"])
+        self.assertEqual(edited["planned_grade"], first["planned_grade"])
+        self.assertEqual(edited["quantity_m3"], first["quantity_m3"])
+        dispatched = self.execute(edited, "depart", "2027-01-05T08:30", loaded_m3="8")
+        self.assertEqual(dispatched.status_code, 200, dispatched.content)
+        response = self.post(path, self.edit_payload(dispatched.json(), starts_local="2027-01-05T08:45"))
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(AuditEvent.objects.filter(action="transport.trip_changed").count(), 1)
+
     def test_conflicts_and_adjacent_intervals(self):
         self.client.force_login(self.staff)
         self.book()
@@ -202,6 +312,32 @@ class TransportTests(TestCase):
         data=self.client.get(f"/api/v1/organizations/{self.org.pk}/dispatch/week/",{"plant":str(self.a.pk),"week":"2027-01-04"}).json()
         row=next(o for d in data["days"] for o in d["orders"] if o["id"]==order["id"])
         self.assertEqual(row["fulfillment"]["status"],"complete")
+
+    def test_external_pump_confirmation_required_before_customer_confirmation_and_departure(self):
+        self.client.force_login(self.owner)
+        url=self.order_base+str(self.orders[0].pk)+"/"
+        updated=self.post(url,{"action":"edit","version":self.orders[0].version,"delivery_change":{
+            "address_mode":"keep","contact_mode":"keep","dispatch_fields":{"pump_type":"small"}
+        }})
+        self.assertEqual(updated.status_code,200,updated.content)
+        version=updated.json()["version"]
+        first=self.book({**self.payload(pump=None),"order_version":version})
+        self.book({**self.payload(pump=None,start="2027-01-05T10:00",end="2027-01-05T12:00"),"order_version":version})
+        blocked=self.confirm(version=version)
+        self.assertEqual(blocked.status_code,400,blocked.content)
+        self.assertIn("potvrzení čerpadla",blocked.json()["error"])
+        pump=self.post(url,{"action":"confirm_pump","version":version,"confirmed":True})
+        self.assertEqual(pump.status_code,200,pump.content)
+        customer=self.confirm(version=pump.json()["version"])
+        self.assertEqual(customer.status_code,200,customer.content)
+        revoked=self.post(url,{"action":"confirm_pump","version":customer.json()["version"],"confirmed":False})
+        self.assertEqual(revoked.status_code,200,revoked.content)
+        blocked=self.execute(first,"depart","2027-01-05T08:30",loaded_m3="8")
+        self.assertEqual(blocked.status_code,400,blocked.content)
+        self.assertIn("potvrzení čerpadla",blocked.json()["error"])
+        renewed=self.post(url,{"action":"confirm_pump","version":revoked.json()["version"],"confirmed":True})
+        self.assertEqual(renewed.status_code,200,renewed.content)
+        self.assertEqual(self.execute(first,"depart","2027-01-05T08:30",loaded_m3="8").status_code,200)
 
     def test_confirmation_permissions_and_withdraw_before_departure(self):
         self.client.force_login(self.owner)
@@ -737,6 +873,47 @@ class GradeAllocationTransactionTests(TransactionTestCase):
         self.assertEqual(Trip.objects.filter(order=self.order).count(),1)
         self.assertEqual(AuditEvent.objects.filter(action="transport.trip_created").count(),1)
         self.assertEqual(str(Trip.objects.get(order=self.order).planned_product_id),self.first)
+
+    def test_concurrent_edits_cannot_both_allocate_the_same_grade(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from django.core.exceptions import ValidationError
+        from django.db import connections, close_old_connections
+        from .services import create_trip, edit_trip
+
+        other = next(line["product_id"] for line in self.order.calculation.snapshot["lines"]
+            if line["product_id"] != self.first)
+        # The two original reservations fit the second grade, but moving both
+        # to the first grade would exceed its six cubic meters.
+        payloads = [self.payload("M1", "D1"), self.payload("M2", "D2")]
+        trips = [create_trip(self.owner, self.org, str(self.a.pk),
+            {**payload, "product_id": other}) for payload in payloads]
+        gate = Barrier(2)
+
+        def change(actor_id, trip, payload):
+            close_old_connections()
+            try:
+                actor = get_user_model().objects.get(pk=actor_id)
+                gate.wait(timeout=15)
+                fields = {key: value for key, value in payload.items() if key != "order_id"}
+                try:
+                    edit_trip(actor, self.org, self.a.pk, trip.pk,
+                        {**fields, "version": trip.version, "reason": "Synthetic concurrent change"})
+                except ValidationError as exc:
+                    return str(exc)
+                return "changed"
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            one = pool.submit(change, self.owner.pk, trips[0], payloads[0])
+            two = pool.submit(change, self.staff.pk, trips[1], payloads[1])
+            results = [one.result(timeout=30), two.result(timeout=30)]
+        self.assertEqual(results.count("changed"), 1, results)
+        self.assertIn("objednaný objem tohoto druhu", next(result for result in results if result != "changed"))
+        self.assertEqual(Trip.objects.filter(order=self.order, planned_product_id=self.first, version=2).count(), 1)
+        self.assertEqual(Trip.objects.filter(order=self.order, planned_product_id=other, version=1).count(), 1)
+        self.assertEqual(AuditEvent.objects.filter(action="transport.trip_changed").count(), 1)
 
     def test_upgrade_preserves_existing_unassigned_trip(self):
         from django.db import connection

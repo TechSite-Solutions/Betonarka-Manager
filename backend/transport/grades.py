@@ -33,8 +33,10 @@ def grouped(order, trips):
     return items, incomplete, assigned, unknown
 
 
-def select_grade(order, org, value, quantity):
-    items, incomplete, assigned, unknown = grouped(order, order.trips.filter(cancelled=False))
+def select_grade(order, org, value, quantity, trips=None):
+    if trips is None:
+        trips = order.trips.filter(cancelled=False)
+    items, incomplete, assigned, unknown = grouped(order, trips)
     if incomplete or not items:
         raise ValidationError("Kalkulace nemá úplné zařazení betonových položek.")
     if value is None or value == "":

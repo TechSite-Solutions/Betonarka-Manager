@@ -14,7 +14,7 @@ from core.models import ModuleState
 from core.services import require_plant_access
 from catalog.calculation import uuid_value
 from .models import Order
-from .services import rows, schedule
+from .services import pump_status, rows, schedule
 
 MAX_ORDERS = 1000
 MAX_MONTH_ORDERS = 10000
@@ -85,6 +85,8 @@ def projection(actor,org,plant_id,anchor,view):
             day["orders"].append({"id":str(o.pk),"version":o.version,"status":o.status,
                 "scheduled_local":local.strftime("%Y-%m-%dT%H:%M"),"customer_name":snap["customer_name"],
                 "customer_code":snap["customer_code"],"items":items,"concrete_m3":volume(concrete),
+                "pump_type":o.delivery.get("pump_type"),"pump_length":o.delivery.get("pump_length"),
+                "pump_confirmation":pump_status(o),
                 "unclassified":unknown,"confirmed_at":o.confirmed_at.isoformat() if o.confirmed_at else None,"fulfillment":progress(o,o.fulfillment_trips)})
     for day in days.values():
         day["planned_m3"]=volume(day.pop("planned"))

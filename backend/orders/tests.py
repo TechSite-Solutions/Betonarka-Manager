@@ -5,8 +5,11 @@ from core.models import AuditEvent
 from crm.services import create_customer, add_child
 from catalog.services import create_product, revise_price
 from catalog.calculation import process
+from catalog.models import Calculation
 from .models import Order
 from uuid import uuid4
+from datetime import date
+from unittest.mock import patch
 
 class OrderTests(TestCase):
     @classmethod
@@ -65,6 +68,147 @@ class OrderTests(TestCase):
         revise_price(self.owner,self.org,self.product.pk,None,{"version":1,"unit_price":"4000","reason":"Change"})
         self.assertEqual(self.client.get(self.url+order["id"]+"/").json()["total"],"7500.00")
         self.assertEqual(Order.objects.count(),1)
+    def test_dispatch_quick_order_validates_and_replays_atomically(self):
+        self.client.force_login(self.owner)
+        price = process(self.owner, self.org, self.calc_data)
+        data = {"plant_id": str(self.a.pk), "scheduled_local": "2027-01-05T08:30",
+            "address": "Synthetic dispatch site", "dispatch": {
+                "customer_id": str(self.customer.pk), "product_id": str(self.product.pk), "quantity": "2.5",
+                "request_id": str(uuid4()), "fingerprint": price["fingerprint"], "phone": "000000003",
+                "contact_name": "Synthetic contact", "email": "dispatch@example.invalid",
+                "pump_type": "large", "pump_length": 42, "fraction": "8/16", "notes": "Synthetic gate note",
+            }}
+        self.assertEqual(self.post({**data, "plant_id": str(self.c.pk)}).status_code, 403)
+        self.client.force_login(self.reader)
+        self.assertEqual(self.post(data).status_code, 403)
+        self.client.force_login(self.owner)
+        for override in ({"pump_length": 35}, {"phone": ""}, {"fingerprint": "0"*64}):
+            response = self.post({**data, "dispatch": {**data["dispatch"], **override}})
+            self.assertEqual(response.status_code, 400, response.content)
+        self.assertFalse(Calculation.objects.filter(request_id=data["dispatch"]["request_id"]).exists())
+        self.assertFalse(Order.objects.filter(organization=self.org).exists())
+        response = self.post(data)
+        self.assertEqual(response.status_code, 201, response.content)
+        result = response.json()
+        self.assertEqual(result["status"], "draft")
+        self.assertEqual(result["total"], "7500.00")
+        self.assertEqual(result["delivery"]["pump_length"], 42)
+        self.assertEqual(result["delivery"]["notes"], "Synthetic gate note")
+        self.assertNotIn("_dispatch_submission", result["delivery"])
+        self.assertNotIn("Synthetic gate note", str(result["history"]))
+        self.assertEqual(self.post(data).status_code, 200)
+        self.assertEqual(self.post({**data, "address": "Changed retry"}).status_code, 400)
+        self.assertEqual(Order.objects.filter(organization=self.org).count(), 1)
+        self.assertEqual(Calculation.objects.filter(organization=self.org).count(), 1)
+        self.assertEqual(self.client.get(self.url, {"q": "gate note"}).json()["orders"][0]["id"], result["id"])
+        correction = {"address_mode":"keep", "contact_mode":"keep", "version":result["version"],
+            "confirm_delivery_change":True, "reason":"Synthetic update", "dispatch_fields":{
+                "fraction":"8/16", "pump_type":"small", "pump_length":None, "notes":"Synthetic corrected note",
+            }}
+        updated = self.post(correction,self.url+result["id"]+"/delivery/")
+        self.assertEqual(updated.status_code, 200, updated.content)
+        self.assertEqual(updated.json()["delivery"]["pump_type"], "small")
+        self.assertIsNone(updated.json()["delivery"]["pump_length"])
+        event=updated.json()["history"][0]
+        self.assertEqual(event["before"]["delivery_values"],{"pump_type":"large","pump_length":42})
+        self.assertEqual(event["after"]["delivery_values"],{"pump_type":"small","pump_length":None})
+        self.assertIn("notes",event["after"]["changed_delivery_fields"])
+        self.assertNotIn("Synthetic corrected note",str(event))
+        self.assertNotIn("Synthetic gate note",str(event))
+        self.assertEqual(self.post(data).json()["id"], result["id"])
+
+    def test_unified_order_edit_validates_all_changes_and_preserves_audit(self):
+        order=self.create()
+        item=self.url+order["id"]+"/"
+        edit={"action":"edit","version":order["version"],"scheduled_local":"2027-01-05T10:15",
+              "delivery_change":{"address_mode":"manual","contact_mode":"keep","address":"Synthetic new site",
+                "dispatch_fields":{"fraction":"8/16","pump_type":"large","pump_length":43}}}
+        user=get_user_model().objects.create_user(username="synthetic-delivery-editor")
+        add_member(self.owner,self.org,user,permissions=["orders.view","orders.write","orders.delivery.write"],
+            all_plants=False,plant_ids=[str(self.a.pk)])
+        self.client.force_login(self.staff)
+        self.assertEqual(self.post(edit,item).status_code,403)
+        self.client.force_login(user)
+        self.assertEqual(self.post({**edit,"status":"planned","reason":"Synthetic plan request"},item).status_code,403)
+        self.assertEqual(self.client.get(item).json(),order)
+        rejected=self.post({**edit,"delivery_change":{**edit["delivery_change"],"address":""}},item)
+        self.assertEqual(rejected.status_code,400,rejected.content)
+        self.assertEqual(self.client.get(item).json(),order)
+        response=self.post(edit,item)
+        self.assertEqual(response.status_code,200,response.content)
+        result=response.json()
+        self.assertEqual(result["scheduled_local"],"2027-01-05T10:15")
+        self.assertEqual(result["delivery"]["pump_length"],43)
+        self.assertIsNone(result["confirmed_at"])
+        self.assertEqual(result["calculation_id"],order["calculation_id"])
+        self.assertEqual(result["delivery"]["address"],"Synthetic new site")
+        self.assertEqual([entry["action"] for entry in result["history"][:2]],["order.changed","order.delivery_changed"])
+        self.assertTrue(all(entry["reason"]=="Úprava objednávky" for entry in result["history"][:2]))
+        schedule_event,delivery_event=result["history"][:2]
+        self.assertEqual(schedule_event["before"]["scheduled_at"],order["scheduled_at"])
+        self.assertEqual(schedule_event["after"]["scheduled_at"],result["scheduled_at"])
+        self.assertEqual(delivery_event["before"]["delivery_values"],{"fraction":None,"pump_type":"none","pump_length":None})
+        self.assertEqual(delivery_event["after"]["delivery_values"],{"fraction":"8/16","pump_type":"large","pump_length":43})
+        self.assertNotIn("Synthetic new site",str(result["history"]))
+        self.assertEqual(self.post(edit,item).status_code,400)
+        self.assertEqual(self.post({"action":"edit","version":result["version"],"status":"cancelled"},item).status_code,400)
+        self.assertEqual(self.client.get(item).json(),result)
+
+    def test_external_pump_confirmation_is_scoped_and_invalidated_by_changes(self):
+        order=self.create()
+        other=self.create(self.b)
+        url=self.url+order["id"]+"/"
+        self.assertEqual(order["pump_confirmation"],"not_required")
+        self.assertEqual(self.post({"action":"confirm_pump","confirmed":True,"version":order["version"]},url).status_code,400)
+
+        def edit_pump(current, **fields):
+            response=self.post({"action":"edit","version":current["version"],"delivery_change":{
+                "address_mode":"keep","contact_mode":"keep","dispatch_fields":{
+                    "fraction":"8/16","pump_type":"large","pump_length":42,**fields
+                },
+            }},url)
+            self.assertEqual(response.status_code,200,response.content)
+            return response.json()
+
+        pending=edit_pump(order,pump_notes="Synthetic supplier note")
+        self.assertEqual(pending["pump_confirmation"],"pending")
+        self.assertNotIn("Synthetic supplier note",str(pending["history"]))
+        confirm={"action":"confirm_pump","confirmed":True,"version":pending["version"]}
+        self.client.force_login(self.staff)
+        self.assertEqual(self.post(confirm,url).status_code,403)
+        dispatcher=get_user_model().objects.create_user(username="synthetic-pump-dispatcher")
+        add_member(self.owner,self.org,dispatcher,permissions=["orders.view","orders.confirm"],
+            all_plants=False,plant_ids=[str(self.a.pk)])
+        self.client.force_login(dispatcher)
+        self.assertEqual(self.post(confirm,self.url+other["id"]+"/").status_code,404)
+        response=self.post(confirm,url)
+        self.assertEqual(response.status_code,200,response.content)
+        confirmed=response.json()
+        self.assertEqual(confirmed["pump_confirmation"],"confirmed")
+        self.assertIsNone(confirmed["confirmed_at"])
+        self.assertEqual(confirmed["history"][0]["actor"],dispatcher.username)
+        self.assertEqual(Order.objects.get(pk=order["id"]).pump_confirmed_by,dispatcher)
+        self.assertEqual(self.post(confirm,url).status_code,400)
+
+        self.client.force_login(self.owner)
+        with_note=edit_pump(confirmed,pump_notes="Updated synthetic supplier note")
+        self.assertEqual(with_note["pump_confirmation"],"confirmed")
+        self.assertEqual(with_note["delivery"]["pump_notes"],"Updated synthetic supplier note")
+        self.assertNotIn("Updated synthetic supplier note",str(with_note["history"]))
+        moved=self.post({"action":"edit","version":with_note["version"],"scheduled_local":"2027-01-06T09:30"},url)
+        self.assertEqual(moved.status_code,200,moved.content)
+        moved=moved.json()
+        self.assertEqual(moved["pump_confirmation"],"pending")
+        self.assertEqual(moved["delivery"]["pump_notes"],with_note["delivery"]["pump_notes"])
+        self.assertEqual(moved["history"][0]["before"]["pump_confirmation"],"confirmed")
+        self.assertEqual(moved["history"][0]["after"]["pump_confirmation"],"pending")
+        self.assertIsNone(Order.objects.get(pk=order["id"]).pump_confirmed_at)
+        renewed=self.post({**confirm,"version":moved["version"]},url).json()
+        self.assertEqual(renewed["pump_confirmation"],"confirmed")
+        resized=edit_pump(renewed,pump_length=43)
+        self.assertEqual(resized["pump_confirmation"],"pending")
+        self.assertEqual(resized["delivery"]["pump_notes"],with_note["delivery"]["pump_notes"])
+
     def test_scoped_list_detail_and_mutations(self):
         a=self.create()
         b=self.create(self.b)
@@ -268,6 +412,75 @@ class OrderTests(TestCase):
         self.assertEqual(self.client.get(url,{"week":"2027-01-04"}).status_code,403)
         self.assertEqual(PlannerItem.objects.count(),1)
 
+
+    def test_shared_planner_board_versions_scope_and_print(self):
+        set_module(self.owner,self.org,"dispatch",True,"Enable dispatch")
+        base=f"/api/v1/organizations/{self.org.pk}/dispatch/"
+        board=base+str(self.a.pk)+"/planner-board/"
+        week="2027-01-04"
+        with_note={"day":week,"slot":"important","text":"<script>synthetic board</script>","done":False,"version":0}
+        self.client.force_login(self.owner)
+        response=self.post(with_note,board)
+        self.assertEqual(response.status_code,200,response.content)
+        saved=response.json()
+        self.assertEqual(saved["version"],1)
+        self.assertEqual(self.post(with_note,board).json(),saved)
+        self.assertEqual(self.post({**with_note,"text":"Stale overwrite"},board).status_code,400)
+        for changes in ({"slot":"check-15"},{"slot":"check-1","done":True,"text":""},
+                        {"day":"2027-01-05"},{"slot":"important","done":True},{"version":False}):
+            self.assertEqual(self.post({**with_note,**changes},board).status_code,400)
+        check={"day":week,"slot":"check-1","text":"Synthetic weekly checklist","done":True,"version":0}
+        self.assertEqual(self.post(check,board).status_code,200)
+        day={"day":"2027-01-09","slot":"daily","text":"Synthetic Saturday","done":False,"version":0}
+        self.assertEqual(self.post(day,board).status_code,200)
+        data=self.client.get(board,{"week":week}).json()
+        self.assertEqual({row["slot"] for row in data["cells"]},{"check-1","daily","important"})
+        self.assertEqual(self.client.get(board.replace(str(self.a.pk),str(self.b.pk)),{"week":week}).json()["cells"],[])
+        audits=AuditEvent.objects.filter(action="planner_board.saved",organization=self.org)
+        self.assertEqual(audits.count(),3)
+        self.assertNotIn("synthetic board",str(list(audits.values("before","after"))))
+        params={"plant":str(self.a.pk),"date":week,"view":"week"}
+        self.assertNotContains(self.client.get(base+"print/",params),"synthetic board")
+        printed=self.client.get(base+"print/",{**params,"planner":"1"})
+        self.assertContains(printed,"&lt;script&gt;synthetic board&lt;/script&gt;")
+        self.assertContains(printed,"Synthetic weekly checklist")
+        self.assertNotContains(printed,"<script>")
+        self.client.force_login(self.reader)
+        self.assertEqual(self.client.get(board,{"week":week}).status_code,403)
+        self.assertEqual(self.post(check,board).status_code,403)
+        self.assertEqual(self.client.get(base+"print/",{**params,"planner":"1"}).status_code,403)
+
+    def test_overdue_rollover_rejects_stale_preview_and_preserves_task_details(self):
+        set_module(self.owner,self.org,"dispatch",True,"Enable dispatch")
+        self.client.force_login(self.owner)
+        base=f"/api/v1/organizations/{self.org.pk}/dispatch/{self.a.pk}/"
+        items=base+"planner-items/"
+        board=base+"planner-board/"
+        day="2027-01-04"
+        data={"day":day,"kind":"task","time":"09:20","priority":"normal","request_id":str(uuid4()),
+            "text":"Synthetic task","category":"Synthetic category","description":"Synthetic details","color":"green"}
+        self.assertEqual(self.post({**data,"color":"red"},items).status_code,400)
+        response=self.post(data,items)
+        self.assertEqual(response.status_code,201,response.content)
+        task=response.json()
+        self.assertEqual(self.post(data,items).status_code,200)
+        self.assertEqual(self.post({**data,"color":"orange"},items).status_code,400)
+        item=items+task["id"]+"/"
+        with patch("orders.planner_board.timezone.localdate",return_value=date(2027,1,6)):
+            preview=self.client.get(board,{"week":day}).json()["overdue"]
+            self.assertEqual(preview["count"],1)
+            edit={"action":"edit","day":day,"text":data["text"],"priority":"normal",
+                "category":"Updated synthetic category","reason":"Review","version":1}
+            self.assertEqual(self.post(edit,item).status_code,200)
+            move={"action":"rollover","reason":"Reviewed overdue items","fingerprint":preview["fingerprint"]}
+            self.assertEqual(self.post(move,board).status_code,400)
+            move["fingerprint"]=self.client.get(board,{"week":day}).json()["overdue"]["fingerprint"]
+            self.assertEqual(self.post(move,board).json(),{"today":"2027-01-06","moved":1})
+            self.assertEqual(self.post(move,board).status_code,400)
+        result=self.client.get(item).json()
+        self.assertEqual((result["day"],result["time"],result["color"],result["description"],result["category"]),
+            ("2027-01-06","09:20","green","Synthetic details","Updated synthetic category"))
+        self.assertNotIn("Synthetic details",str(result["history"]))
 
     def test_delivery_correction_preserves_snapshot_and_redacts_audit(self):
         order=self.create()

@@ -7,7 +7,7 @@ from django.views.decorators.http import require_http_methods
 from core.admin_views import scoped, body, fail
 from crm.models import Customer
 from crm.services import get_customer
-from .models import Product
+from .models import CATEGORIES, UNITS, Product
 from . import services as svc
 
 def failure(exc):
@@ -36,7 +36,18 @@ def products(request,organization_id):
         if request.method=="POST":
             return JsonResponse(svc.serialize(svc.create_product(request.user,org,body(request))),status=201)
         page=page_number(request)
-        rows=list(svc.product_query(org,request.GET.get("q","").strip()[:200],request.GET.get("archived")=="1")[(page-1)*50:page*50+1])
+        queryset=svc.product_query(org,request.GET.get("q","").strip()[:200],request.GET.get("archived")=="1")
+        category=request.GET.get("category")
+        unit=request.GET.get("unit")
+        if category:
+            if category not in dict(CATEGORIES):
+                raise ValidationError("Neplatná kategorie produktu.")
+            queryset=queryset.filter(category=category)
+        if unit:
+            if unit not in dict(UNITS):
+                raise ValidationError("Neplatná měrná jednotka produktu.")
+            queryset=queryset.filter(unit=unit)
+        rows=list(queryset[(page-1)*50:page*50+1])
         return JsonResponse({"products":[svc.serialize(p) for p in rows[:50]],"page":page,"has_next":len(rows)>50})
     except (PermissionDenied,ValidationError,IntegrityError) as exc:
         return failure(exc)
