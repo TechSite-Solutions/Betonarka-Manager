@@ -1,5 +1,10 @@
 # Product requirements — independent of chat
 
+## R-18 — Weather calendar (requested 2026-12-05)
+
+Compact forecast between day and date, Czech labels, day/night conditions and temperature, precipitation probability in percent, wind and gusts, optional animation respecting reduced motion, hourly details on demand, plant-specific forecast and eventually site/time risk context. Missing/outdated data must be explicit, not invented; informational only, never automatic concrete/pump permission. Preserve calendar navigation, drag/drop, separate public demo. Provider/license and plant location still require configuration.
+
+
 Baseline 2026-12-02. Sources: recovered project discussions (including “Поради чим зайнятися”), existing ERP-ARCHITECTURE and ERP-DEVELOPMENT and source at 751b370. This is a reconstructed requirements baseline, not a verbatim transcript or owner sign-off of every technical proposal. IDs are stable; add corrections here rather than relying on chat. “Requested” = recovered user goal; “design” = engineering approach, subject to review. Implementation status is in PROJECT_STATUS.
 
 | ID | Requested behavior / acceptance intent |
