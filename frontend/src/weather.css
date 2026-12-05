@@ -1,0 +1,67 @@
+/* Calendar weather is independent of the day-navigation button. */
+.dispatch-day-heading {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  column-gap: .2rem;
+  padding-inline: .35rem;
+  background: #dde4de;
+  border-bottom: 1px solid #c4d2c8;
+}
+.dispatch-day-heading.is-today { background: #d3e4d7; }
+.dispatch .dispatch-day-heading > .dispatch-column-heading {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  padding: .3rem 0;
+  background: transparent;
+  border-bottom: 0;
+  min-height: 36px;
+}
+.dispatch-day-heading .dispatch-column-heading strong { grid-column: 1; }
+.dispatch-day-heading .dispatch-column-heading time { grid-column: 3; }
+.dispatch .dispatch-weather-button {
+  grid-column: 2;
+  grid-row: 1;
+  z-index: 1;
+  align-self: stretch;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 3px;
+  padding: 1px 0;
+  background: transparent;
+  color: #233630;
+  font-size: .62rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.dispatch .dispatch-weather-button:hover { background: #cbded0; }
+.dispatch .dispatch-weather-button:focus-visible { outline: 2px solid #347a62; outline-offset: -2px; }
+.weather-line, .weather-unavailable { display: flex; align-items: center; justify-content: center; gap: .12rem; white-space: nowrap; }
+.weather-values { gap: .28rem; }
+.weather-icon { width: 14px; height: 14px; flex: none; }
+.weather-sun { transform-origin: 16px 16px; animation: weather-spin 24s linear infinite; }
+.weather-cloud { animation: weather-drift 5s ease-in-out infinite; }
+.weather-fall { animation: weather-fall 1.8s ease-in-out infinite; }
+@keyframes weather-spin { to { transform: rotate(360deg); } }
+@keyframes weather-drift { 50% { transform: translateX(1.5px); } }
+@keyframes weather-fall { 50% { transform: translateY(2px); opacity: .65; } }
+.weather-plant { font-weight: 650; }
+.weather-detail { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .8rem; }
+.weather-detail > div { display: grid; justify-items: center; gap: .3rem; padding: 1rem; border: 1px solid #cbd6cd; border-radius: .5rem; }
+.weather-detail .weather-icon { width: 48px; height: 48px; }
+.weather-detail strong { font-size: 1.6rem; }
+.weather-metrics { display: grid; grid-template-columns: 1fr auto; gap: .5rem; }
+.weather-metrics dd { margin: 0; text-align: right; }
+.weather-note { font-size: .85rem; color: #465e53; }
+@media (prefers-reduced-motion: reduce) {
+  .weather-sun, .weather-cloud, .weather-fall { animation: none; }
+}
+@media print {
+  .weather-sun, .weather-cloud, .weather-fall { animation: none; }
+}
