@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [feature/erp-foundation]
+    branches: [feature/erp-foundation, feature/weather-calendar]
 permissions:
   contents: read
 # Superseded commits should not leave redundant runs consuming runners.
