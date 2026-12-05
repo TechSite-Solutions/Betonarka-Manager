@@ -1,5 +1,10 @@
 # Independent development roadmap
 
+## Isolated weather calendar workstream — 2026-12-05
+
+W-01: header placement and detail shell IMPLEMENTED, exact-head gate pending. W-02: day/night SVG and reduced-motion support IMPLEMENTED in presentation, actual forecast rendering not yet verified. W-03: daily forecast values; W-04: hourly forecast; W-05: licensed server-side provider, refresh/cache/failure; W-06: scoped plant configuration; W-07: informational weather risks; W-08: full acceptance. W-03–08 remain PLANNED. Do not start provider integration until exact-head W-01 validation is observed. No merge/deploy. See WEATHER-CALENDAR.md.
+
+
 The ERP week and day calendars show hourly rows from 06:00 through 18:00. Order cards show their exact delivery time and grow only in their own column. Later entries extend the relevant column. See [testing evidence](TESTING.md).
 
 The ERP planner adds schedule-only quick moves and a review before committing a dragged order. External pump confirmation is explicit and versioned, with a separate delivery note and automatic return to pending when the supplier booking details change. See [testing evidence](TESTING.md).
