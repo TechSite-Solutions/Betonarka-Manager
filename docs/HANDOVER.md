@@ -1,5 +1,10 @@
 # Autonomous continuation / Start here
 
+## Weather branch checkpoint — W-01 / 2026-12-05
+
+Branch `feature/weather-calendar` is separate from dispatch, main and gh-pages. Baseline `a53ba7190a58472cb502e5a414d10f06db94415d` passed all four CI jobs ([run 47453565478](https://github.com/TechSite-Solutions/Betonarka-Manager/actions/runs/47453565478)). W-01 header UI and initial W-02 icon rendering are implemented, exact-head validation pending. The calendar intentionally has no forecast source yet: no real or fabricated forecasts are shown. Next: observe full new-head CI, fix any regressions, then implement scoped forecast provider/configuration and hourly data. See WEATHER-CALENDAR.md. No merge or deployment.
+
+
 ## 2026-12-03 — Clear order times and late slots
 
 The local day and week views show hourly rows from 06:00 through 18:00. An occupied row shows each order's exact time on its card and expands only within its day column. Add a later delivery using Objednávka mimo rozvrh. The plan appends a row at its saved time for that day. Dropping onto a time row proposes that row's time. Dropping onto a day heading keeps the current time.
