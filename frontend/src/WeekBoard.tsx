@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState,type DragEvent,type ReactNode} from "react";
 import "./dispatch.css";
+import {WeatherWidget} from "./WeatherWidget";
 import {PlannerNotes, type TaskForSlot, type TimedTask} from "./PlannerNotes";
 import {regularStart, regularEnd, regularSlots, slotFor} from "./plannerSlots";
 type Request=<T>(url:string,data?:object)=>Promise<T>;
@@ -182,12 +183,15 @@ export function WeekBoard({organization,plants,permissions,canCreate,request,rev
   }
 
   function dayHeading(day: Day) {
-    return <button type="button" className={"dispatch-column-heading" + (day.date === currentDay ? " is-today" : "") +
-        (dropTarget===day.date+"T"?" dispatch-drop-target":"")} {...orderDropZone(day.date)}
-      disabled={busy} aria-label={dayNames[weekday(day.date)] + " " + displayDate(day.date)}
-      aria-current={day.date === currentDay ? "date" : undefined} onClick={() => openDay(day.date)}>
-      <strong>{dayNames[weekday(day.date)]}</strong><time dateTime={day.date}>{displayDate(day.date)}</time>
-    </button>;
+    return <div className={"dispatch-day-heading"+(day.date===currentDay?" is-today":"")} {...orderDropZone(day.date)}>
+      <button type="button" className={"dispatch-column-heading" + (day.date === currentDay ? " is-today" : "") +
+          (dropTarget===day.date+"T"?" dispatch-drop-target":"")}
+        disabled={busy} aria-label={dayNames[weekday(day.date)] + " " + displayDate(day.date)}
+        aria-current={day.date === currentDay ? "date" : undefined} onClick={() => openDay(day.date)}>
+        <strong>{dayNames[weekday(day.date)]}</strong><time dateTime={day.date}>{displayDate(day.date)}</time>
+      </button>
+      <WeatherWidget key={plantId+day.date} date={day.date} plantName={plant?.name??"Betonárna"}/>
+    </div>;
   }
 
   function timeCell(day: Day, time: string, renderTask?: TaskForSlot) {
