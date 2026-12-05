@@ -1,5 +1,10 @@
 # Vývoj ERP — Phase 0 / Phase 1A / Phase 1B / Phase 1C / Phase 1D / Phase 1E
 
+## Weather calendar — isolated W-01 implementation
+
+Weather UI uses a separate button over the central grid cell, preserving the existing day navigation and day drop zone. WeatherWidget accepts an optional typed forecast; missing data are explicit. No network request or real coordinates are introduced. Baseline CI success (run 47453565478), exact-head new code validation pending. Next provider implementation requires scoped plant configuration, server-side secrets/licensing and bounded cache. See WEATHER-CALENDAR.md.
+
+
 Denní a týdenní plán má hodinové řádky od 06:00 do 18:00. Přesný čas je na kartě objednávky. Obsazený řádek se rozšiřuje pouze ve sloupci daného dne. Další termíny po 18:00 přibývají podle uložených objednávek a úkolů.
 
 Rychlý přesun a přetažení v denním či týdenním plánu vyžaduje potvrzení nového termínu. Čerpadlo od dodavatele má samostatnou poznámku a potvrzení ve vybrané objednávce. Termín, adresa, typ nebo délka ramene po změně vyžadují nové potvrzení dodavatele. Databáze potřebuje migraci orders.0009_pump_confirmation.
