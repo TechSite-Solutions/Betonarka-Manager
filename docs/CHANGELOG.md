@@ -1,5 +1,10 @@
 # Development change history
 
+## 2026-12-05 — Isolated weather UI (W-01, initial W-02)
+
+Added a compact independent weather button in day/week headers, Czech weather details dialog, typed day/night forecast display contract, SVG animations respecting reduced-motion, and unavailable state. Added browser assertions; new-head verification pending. No weather provider/location or live values connected. Public demo unchanged.
+
+
 2026-12-03 — Returned to hourly calendar rows through 18:00. Order cards display exact times and expand only their own day column. Later times are appended for the relevant day.
 
 2026-12-03 — Added half-hour rows through 18:00, on-card delivery times and expanding rows for overlapping orders. Later orders and tasks add rows at their saved times.
