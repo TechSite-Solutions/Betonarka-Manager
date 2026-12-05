@@ -1,5 +1,10 @@
 # Current project checkpoint
 
+## Weather branch — W-01 / 2026-12-05
+
+Baseline CI success on `a53ba7190a58472cb502e5a414d10f06db94415d` (run 47453565478; backend, frontend, compose, browser). W-01 independent Czech weather header button, modal, unavailable state and initial W-02 SVG animation support are implemented, not yet verified at new HEAD. W-03 forecast data, W-04 hourly view, W-05 provider/cache, W-06 location, W-07 risk and W-08 final acceptance remain pending. See WEATHER-CALENDAR.md.
+
+
 ## 2026-12-03 — Clear order times and late slots
 
 Day and week views use hourly rows through 18:00. Occupied rows show the exact time on each order card and grow independently by day. Orders or timed tasks after 18:00 add a row at their actual time in the relevant column. Users can enter any minute in the order form, including later deliveries through the out-of-hours action. Drag review uses the target row's time.
