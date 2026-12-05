@@ -1,5 +1,10 @@
 # Validation and evidence
 
+## W-01 weather calendar evidence — 2026-12-05
+
+Baseline `a53ba7190a58472cb502e5a414d10f06db94415d`: observed GitHub Actions [47453565478](https://github.com/TechSite-Solutions/Betonarka-Manager/actions/runs/47453565478) completed success in all four jobs: compose 145461236455, backend 145461236746, browser 145461236871, frontend 145461236909. The baseline differs from ff5d9d8 only by the weather-branch push trigger. New browser assertions for seven weather buttons, horizontal placement, Czech unavailable dialog, Escape and unchanged week view are implemented; results at the new head are pending. No claim of verified provider data or animation rendering.
+
+
 ## Dispatch planner branch snapshot
 
 The Windows Chromium suite passed all ten scenarios in 128.430 seconds, including hourly slots, the late delivery row, supplier pump confirmation and the drag review. The static planner passed the Czech locale, storage key, required forms, JavaScript syntax and Python launcher checks.
