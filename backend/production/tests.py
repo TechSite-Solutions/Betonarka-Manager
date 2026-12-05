@@ -69,9 +69,9 @@ class ProductionTests(TestCase):
         self.stock(self.sand,"10")
         self.stock(self.cement,"9000",plant=self.b)
         self.order(self.c25,"10")
-        self.order(self.c20,"2")
-        self.order(self.c25,"100","draft")
-        self.order(self.c25,"100","cancelled")
+        self.order(self.c20,"2",when="2027-01-05T08:01")
+        self.order(self.c25,"100","draft",when="2027-01-05T08:02")
+        self.order(self.c25,"100","cancelled",when="2027-01-05T08:03")
         self.order(self.c25,"100",plant=self.b)
         self.order(self.c25,"100",when="2027-01-11T00:00")
         before=Movement.objects.count()
@@ -91,7 +91,7 @@ class ProductionTests(TestCase):
         self.client.force_login(self.worker)
         self.assertEqual(self.recipe().status_code,201)
         self.order(self.c25,"1.001")
-        self.order(self.c20,"2")
+        self.order(self.c20,"2",when="2027-01-05T08:01")
         self.stock(self.cement,"100")
         self.stock(self.cement,code="UNKNOWN")
         r=self.demand()
@@ -161,7 +161,7 @@ class ProductionTests(TestCase):
         self.stock(self.cement,"3500")
         self.stock(self.sand,"10")
         a=self.order(self.c25,"10")
-        b=self.order(self.c25,"2")
+        b=self.order(self.c25,"2",when="2027-01-05T08:01")
         before=Movement.objects.count()
         payload=self.job_payload(a,recipe)
         options=self.client.get(self.base+"jobs/options/"+str(a.pk)+"/").json()
@@ -219,7 +219,7 @@ class ProductionTests(TestCase):
         self.stock(self.sand)
         a=self.order(self.c25,"10")
         other=self.order(self.c25,"1",plant=self.b)
-        draft=self.order(self.c25,"1",status="draft")
+        draft=self.order(self.c25,"1",status="draft",when="2027-01-05T08:01")
         self.assertEqual(self.reserve_job(self.job_payload(a,recipe)).status_code,400)
         self.assertIsNone(self.availability()["DEMO-SAND"]["available"])
         self.assertEqual(self.reserve_job(self.job_payload(a,recipe,order_version=1)).status_code,400)
@@ -1029,7 +1029,7 @@ class ProductionTests(TestCase):
         from .models import DirectCostEvidence
         self.client.force_login(self.owner)
         order=self.order(self.c25,"10")
-        other=self.order(self.c25,"1")
+        other=self.order(self.c25,"1",when="2027-01-05T08:01")
         path=self.base+"orders/"+str(order.pk)+"/direct-costs/"
         other_path=self.base+"orders/"+str(other.pk)+"/direct-costs/"
         data={"category":"fuel","source":"DEMO-SOURCE","document":"DEMO-COST","line_reference":"1","amount":"1.01",
@@ -1180,9 +1180,9 @@ class ProductionTests(TestCase):
         from inventory.models import ValuationEvent
         from core.models import AuditEvent
         self.client.force_login(self.owner)
-        orders=[self.order(self.c25,"1") for _ in range(3)]
-        self.order(self.c25,"100","draft")
-        self.order(self.c25,"100","cancelled")
+        orders=[self.order(self.c25,"1",when=f"2027-01-05T08:{minute:02d}") for minute in range(3)]
+        self.order(self.c25,"100","draft",when="2027-01-05T08:03")
+        self.order(self.c25,"100","cancelled",when="2027-01-05T08:04")
         self.order(self.c25,"100",plant=self.b)
         self.order(self.c25,"100",when="2027-01-11T00:00")
         self.order(self.c25,"100",when="2027-01-03T23:59")

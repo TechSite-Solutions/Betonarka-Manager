@@ -1,5 +1,77 @@
 # Validation and evidence
 
+## Full synthetic dispatcher shift
+
+The isolated Chromium rehearsal passed in 48.517 seconds. The owner entered two concrete orders from the planning board. A plant-scoped dispatcher saw two unread changes, opened the board, rescheduled both orders and reserved transport. The later supplier-pump order returned to pending and blocked customer confirmation until the supplier accepted the new slot.
+
+The dispatcher reserved material, recorded two measured batches of 8.000 m³ each, and recorded departure, delivery and return for both trips. PostgreSQL recorded precisely two stock issues of 2450 kg and 2390 kg, leaving 2160 kg from the synthetic opening balance of 7000 kg. The owner's independent session received four production events and two warehouse events. The warehouse refreshed to the new balance on open. The owner's employee profile showed production history and the denied plant creation attempt. The dispatcher could not read the profile or create a plant.
+
+The isolated PostgreSQL suite passed 192 tests with a clean migration check and six frontend tests passed before a successful TypeScript/Vite build. The scenario ran against a separate training database.
+
+## Employee profiles, audit and activity
+
+All 192 isolated PostgreSQL tests passed with Django checks and a clean migration check. Tests cover tenant and plant isolation, role-based visibility, exclusion of the current user's changes, denied and successful requests, protected logs and separate profile/audit permissions. The six frontend tests, TypeScript check and Vite build passed.
+
+Chromium opened the training sections, verified the six-month chart, followed and reloaded a staff profile, and opened the request history. A controlled browser feed verified that an unread count appears and clears when the relevant section is opened. The live database check verified the local DEMO counts independently.
+
+## Dispatcher reminder verification
+
+Chromium opened the direct DEMO link, counted all 15 companies and 30 orders, verified reload and organization switching, and rejected an unknown organization link by falling back to an authorized organization. The six frontend tests and Vite build passed.
+
+Focused tests cover the exact due time, earlier weeks, parked reservations, cancelled orders, started trips, production batches, batch voids, tenant and plant scope, and absence of read-side audit writes. The local demo verification found 15 synthetic customers and 30 orders across 14 dates, including seven overdue out-of-hours orders, four completed, two cancelled and 17 waiting. Chromium confirmed the seven reminders, order details, card badge and scheduled refresh.
+
+All 189 isolated PostgreSQL tests, migrations and Django checks passed. The six frontend tests and Vite build passed. A repeat verification of the training organization confirmed the same counts.
+
+## Payment status and occupied-minute validation
+
+The isolated PostgreSQL suite passed 188 tests with migration checks. Tested payment snapshot import preview, replay, permissions and the due-date rule. A local command preview left the live database with zero payment snapshots. Chromium checked the real grey payment star beside the phone and all three colors with synthetic responses.
+
+The suite checked same-minute rejection, 20:01 acceptance, release after cancellation and competing quick-create requests on independent connections. Chromium verified adjacent 20:00 and 20:01 cards, occupied rows without duplicated controls, task access and entry of another minute after hours. The six frontend tests and Vite build passed.
+
+## Dispatch card badges
+
+Chromium verified the full pump row colors, compact visible label and preserved screen reader status in light and dark themes. All six frontend tests and the build passed.
+
+The 184-test isolated Django suite passed, including winter flag creation, validation and audit and the calendar rating authorization and latest-revision checks. No schema drift was detected. Chromium verified the card rows, pump status colors and icons, tooltips with a mouse and keyboard, all five manual rating values, the winter edit control and the right-aligned total. The six frontend tests and build passed.
+
+## Compact dispatch card verification
+
+Chromium verified the short concrete grade, fraction, volume, phone, right-aligned saved price, detail dialog, day and week layouts, and light and dark themes. Calendar regression checks verify the saved total after a catalog price change and protect phone and price in the monthly summary and print view.
+
+All 183 backend tests passed in isolated Compose, as did six frontend tests, TypeScript and the Vite build. Django reported no migration drift.
+
+## ZEMAN public price verification
+
+Official Defbeton sand and washed aggregate prices were rechecked against existing base revisions. Chromium verified all three source links, exact CZK chart amounts, recipe estimates and mass display for material without a price. The 183 isolated backend tests and the frontend build passed. The new production test covered organization and price permissions and kept internal price revisions out of the public valuation.
+
+## ZEMAN monthly analytics verification
+
+The local PDF conversion reconciled every complete report set with pdfplumber 0.11.9. Duplicate documents and incomplete sets were rejected. A staged import and replay confirmed one record per plant and month. The scoped endpoint tests cover cross-plant and cross-organization denial, no-cache responses, weighted averages with incomplete recipe evidence, and no mutations to approved recipes, batches or inventory.
+
+Chromium on the running local ERP verified year and material selection, exact chart values, a 2 m³ estimate, and mobile overflow. Source reports and the generated JSON are ignored by Git.
+
+Isolated Compose validation passed all 182 backend tests, Django checks, migration drift verification, six frontend tests, TypeScript and the Vite build. The local ERP also returned a successful health response after import.
+
+## Local ZEMAN file discovery
+
+The local checks extracted first-page text from every PDF, found no byte-identical copies, and verified one report of each layout per month across the series. Git matched `/data/` and listed zero tracked or visible untracked paths under it.
+
+## Local scheduled backup and restore
+
+Windows disks C: and D: reported physical disk numbers 0 and 1. The scheduled job ran with exit result 0 and created a 238,520-byte age archive on C:. The real archive restored into an isolated PostgreSQL 17 container with network access disabled and temporary database storage. Both databases reported 49 migrations, one plant, one order and 252 audit entries. The restore container was removed. Reinitializing retained the same protected recovery identity. The local ERP health endpoint returned ok after the verification.
+
+## Dispatch shift and recovery rehearsal
+
+The isolated Chromium shift scenario passed in 29.331 seconds. A plant-scoped dispatcher moved and internally planned two synthetic orders, one without a pump and one with an external pump. Chromium checked the transport directory refresh, the reservation at the changed time, the supplier confirmation reset, customer confirmation, departure, delivery, return and the refreshed completed status in the calendar. The cases reserved no internal pump. Each trip delivered 8.000 m³ and returned. The isolated frontend passed six parser tests, TypeScript checking and the Vite build. The local frontend served the update and the health endpoint returned ok. The full Chromium suite subsequently passed all 11 scenarios in 168.254 seconds.
+
+A separate isolated PostgreSQL 17 project applied the 49 migrations and seeded a synthetic order with a confirmed external pump. A custom-format dump was restored into a fresh database. Source and restored values matched for plant, delivery time, price, pump confirmation, migration count and audit counts, including the pump confirmation event. The disposable project and its volume were removed. Operational backups still need encrypted storage, scheduling and a recovery rehearsal with the chosen deployment.
+
+## ERP color theme
+
+Two Chromium scenarios passed in 30.656 seconds. The mobile sign-in test turned on the dark theme and verified that it persisted across reload and sign-in. The planner test checked the navigation, calendar, draft card, order dialog and native controls in dark mode, then switched back to light. The authenticated local planner also displayed the dark calendar notes and order card.
+
+The isolated frontend passed all six parser tests, TypeScript checking and the Vite build. Vite reported a nonblocking bundle-size warning.
+
 ## Dispatch planner branch snapshot
 
 The Windows Chromium suite passed all ten scenarios in 128.430 seconds, including hourly slots, the late delivery row, supplier pump confirmation and the drag review. The static planner passed the Czech locale, storage key, required forms, JavaScript syntax and Python launcher checks.

@@ -86,3 +86,18 @@ def cost_estimate(request,organization_id,plant_id,product_id):
         return JsonResponse(estimate(request.user,org,plant_id,product_id,body(request)))
     except (PermissionDenied,ValidationError) as exc:
         return fail(exc)
+
+@never_cache
+@require_GET
+def zeman_history(request, organization_id, plant_id):
+    from .zeman import overview
+
+    org, error = scoped(request, organization_id)
+    if error is not None:
+        return error
+    try:
+        svc.authorize(request.user, org)
+        plant = require_plant_access(request.user, org, plant_id)
+        return JsonResponse(overview(request.user, plant, request.GET.get("year")))
+    except (PermissionDenied, ValidationError) as exc:
+        return fail(exc)

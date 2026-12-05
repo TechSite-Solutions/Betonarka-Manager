@@ -104,7 +104,7 @@ def printable(actor,org,plant_id,anchor,view,selected,include_planner=False):
     if selected not in FILTERS:
         raise ValidationError("Neplatný filtr tisku.")
     org=Organization.objects.select_for_update().get(pk=org.pk)
-    plan=projection(actor,org,plant_id,anchor,view)
+    plan=projection(actor,org,plant_id,anchor,view,include_payment=False)
     generated=timezone.localtime(timezone.now(),ZoneInfo(plan["timezone"])).strftime("%d.%m.%Y %H:%M:%S")
     last=(date.fromisoformat(plan["until_exclusive"])-timedelta(days=1)).isoformat()
     title=format_html("<h1>{} plán betonárky</h1><p><strong>{}</strong> · {} – {}</p><p>Filtr: {} · Objednávky dle filtru: {} · Vygenerováno: {} ({})</p>",

@@ -1,5 +1,42 @@
 # Vývoj ERP — Phase 0 / Phase 1A / Phase 1B / Phase 1C / Phase 1D / Phase 1E
 
+## Dispatcher shift rehearsal
+
+The test label is `orders.browser_acceptance.LegacyBrowserAcceptance.test_dispatch_shift_closes_deliveries_with_and_without_supplier_pump`. Run it against a disposable PostgreSQL database with Playwright Chromium and the frontend dependencies. The scenario provisions its own synthetic employees, stock, vehicles and deliveries.
+
+## Platební stav z exportu pohledávek
+
+Příkaz Django load_payment_status přijímá úplný ověřený CSV soubor (UTF-8) za jednu organizaci. Hlavička je customer_code,invoice_reference,due_on,paid_in_full_on. Použijte zákaznické kódy ERP, jednoznačnou referenci faktury a data ve formátu YYYY-MM-DD. Prázdné paid_in_full_on označuje dosud zcela neuhrazenou fakturu. Zahrňte platné doklady a všechny otevřené pohledávky k datu exportu.
+
+Příkaz přijímá název souboru nebo pomlčku pro standardní vstup a volby --organization UUID, --actor UŽIVATEL a --as-of YYYY-MM-DD. Výchozí režim ověřuje data. Volba --apply uloží odvozené stavy a audit. Zobrazení používá nejnovější ověřený export. Právo k obchodním podmínkám omezuje viditelnost stavů.
+
+Přednost má neuhrazená faktura po splatnosti. Jinak se použije naposledy plně uhrazená faktura a porovná se datum její úhrady s datem splatnosti. Bez dostatečných dokladů je hvězda šedá. Základní data exportu uchovávejte v soukromé složce mimo Git.
+
+## Měsíční zprávy ZEMAN
+
+Graf ZEMAN nabízí přepínač na orientační ocenění v Kč pro materiály s přesnou shodou v ověřeném veřejném ceníku Defbeton. Ocenění používá aktuální doloženou cenu bez DPH pro celý zvolený časový rozsah. Historické receptury zobrazují odpovídající odhad na 1 m³. Zobrazení cen respektuje oprávnění k ceníku a nepřebírá individuální ceny zákazníků.
+
+Místní příkaz "python scripts/zeman_reports.py data data/zeman-months.json" používá balíček pdfplumber. Složka data/ zůstává mimo Git. Převodník vyžaduje tři zprávy za celý měsíc, porovnává objemy a kontroluje spotřebu podle přesnosti tisku. Pro známé sloupce převádí tuny na kilogramy. Podrobná spotřeba je zdrojem grafu, zatímco souhrn po recepturách je zdrojem orientačních norem na 1 m³.
+
+Přesměrujte výstupní JSON do standardního vstupu příkazu "python manage.py load_zeman_months --organization UUID --plant UUID", který běží v prostředí místního ERP. Výchozí režim ověří data. Volba --apply uloží nové měsíce v jedné transakci. Shodné měsíce se znovu nevkládají a změněný měsíc vyžaduje samostatné vypořádání. Výsledky otevřete ve Výroba → ZEMAN · Receptury a spotřeba. Historické normy slouží k odhadu materiálu.
+
+## Místní záloha databáze ve Windows
+
+Úloha Betonarka-Manager Database Backup spouští zálohu denně v 19:00 v časovém pásmu Windows. Zmeškaný běh plánovač spustí, až bude počítač a přihlášená relace dostupná. Databázový kontejner musí běžet. Úloha ukládá zašifrovaný archiv do %LOCALAPPDATA%\Betonarka-Manager\Backups na C:. Pracovní databáze je ve WSL na D:.
+
+Skript scripts/backup-erp.ps1 používá nástroj [age](https://github.com/FiloSottile/age) z balíčku Ubuntu v dedikované distribuci WSL. Příkaz Initialize vytvoří klíč při prvním spuštění. Obnovovací klíč je v podadresáři Recovery a je chráněný Windows DPAPI pro uživatele, který úlohu spouští. Běžné zálohování používá veřejný klíč. Vlastní archiv obsahuje databázi PostgreSQL. Obnova aplikační konfigurace a klíčů vyžaduje jejich samostatnou kopii.
+
+```powershell
+.\scripts\backup-erp.ps1 -Mode Backup
+.\scripts\backup-erp.ps1 -Mode Verify -Archive 'C:\path\to\archive.dump.age'
+```
+
+Verify obnoví archiv do jednorázového kontejneru bez sítě a vypíše souhrnné počty záznamů. Pro ověření konkrétního archivu použijte stejný účet Windows. Při ztrátě počítače je potřeba oddělená kopie archivu a přenosný obnovovací klíč. Pro vypnutí místního plánování lze zakázat úlohu v Plánovači úloh.
+
+Plán, objednávky a doprava po uložení změny v jedné relaci načítají aktuální údaje o objednávkách a jízdách.
+
+Přepínač Tmavý režim je v horní části ERP a na přihlašovací stránce. Předvolba se ukládá do prohlížeče.
+
 Denní a týdenní plán má hodinové řádky od 06:00 do 18:00. Přesný čas je na kartě objednávky. Obsazený řádek se rozšiřuje pouze ve sloupci daného dne. Další termíny po 18:00 přibývají podle uložených objednávek a úkolů.
 
 Rychlý přesun a přetažení v denním či týdenním plánu vyžaduje potvrzení nového termínu. Čerpadlo od dodavatele má samostatnou poznámku a potvrzení ve vybrané objednávce. Termín, adresa, typ nebo délka ramene po změně vyžadují nové potvrzení dodavatele. Databáze potřebuje migraci orders.0009_pump_confirmation.

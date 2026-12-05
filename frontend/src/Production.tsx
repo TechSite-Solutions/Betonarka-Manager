@@ -6,6 +6,7 @@ import {RawWaste} from "./RawWaste";
 import {ProductionCosts} from "./ProductionCosts";
 import {AllocationPreview} from "./AllocationPreview";
 import {SharedCosts} from "./SharedCosts";
+import {ZemanHistory} from "./ZemanHistory";
 type Request=<T>(url:string,data?:object)=>Promise<T>;
 type Plant={id:string;name:string;timezone?:string};
 type Product={id:string;name:string;sku:string;unit:string};
@@ -68,7 +69,7 @@ function RecipeEditor({base,product,manage,request,onChanged}:{base:string;produ
   </section>;
 }
 const localDay=(zone:string)=>{const p=new Intl.DateTimeFormat("en-CA",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());return ["year","month","day"].map(k=>p.find(x=>x.type===k)?.value).join("-");};
-function PlantProduction({organization,plant,permissions,modules,request}:{organization:string;plant:Plant;permissions:string[];modules:string[];request:Request}){
+function PlantProduction({organization,plant,permissions,modules,isCurrent,request}:{organization:string;plant:Plant;permissions:string[];modules:string[];isCurrent:boolean;request:Request}){
   const base="/api/v1/organizations/"+organization+"/production/"+plant.id+"/";
   const manage=permissions.includes("production.manage");
   const plan=["production.plan","orders.view","inventory.view"].every(p=>permissions.includes(p))&&["orders","inventory"].every(m=>modules.includes(m));
@@ -85,8 +86,9 @@ function PlantProduction({organization,plant,permissions,modules,request}:{organ
     finally{setBusy(false);}
   }
   return <><div className="crm-layout"><aside className="crm-directory"><h3>Receptury betonu</h3><Picker base={base} kind="output" request={request} disabled={busy} onSelect={setProduct}/></aside><article className="crm-card">{product?<RecipeEditor key={product.id} base={base} product={product} manage={manage} request={request} onChanged={()=>{setResult(null);setCostRevision(n=>n+1);}}/>:<p>Vyberte beton z katalogu.</p>}</article></div>
+    <ZemanHistory base={base} request={request}/>
     {product&&modules.includes("inventory")&&["production.cost.view","inventory.view","inventory.purchase.view"].every(p=>permissions.includes(p))&&<ProductionCosts key={product.id+":"+costRevision} base={base} productId={product.id} request={request}/>}
-    {["orders.view","inventory.view"].every(p=>permissions.includes(p))&&["orders","inventory"].every(m=>modules.includes(m))&&<ProductionJobs base={base} organization={organization} plantId={plant.id} canPlan={plan} canRecord={permissions.includes("production.record")&&permissions.includes("inventory.move")} canViewCosts={permissions.includes("production.actual_cost.view")&&permissions.includes("inventory.valuation.view")} canViewDirectCosts={permissions.includes("production.direct_cost.view")} canRecordDirectCosts={permissions.includes("production.direct_cost.record")} canCorrect={["production.correct","inventory.move","inventory.adjust"].every(p=>permissions.includes(p))} canClose={permissions.includes("production.close")} canWaste={permissions.includes("production.waste.record")} request={request}/>}
+    {["orders.view","inventory.view"].every(p=>permissions.includes(p))&&["orders","inventory"].every(m=>modules.includes(m))&&<ProductionJobs base={base} organization={organization} isCurrent={isCurrent} plantId={plant.id} canPlan={plan} canRecord={permissions.includes("production.record")&&permissions.includes("inventory.move")} canViewCosts={permissions.includes("production.actual_cost.view")&&permissions.includes("inventory.valuation.view")} canViewDirectCosts={permissions.includes("production.direct_cost.view")} canRecordDirectCosts={permissions.includes("production.direct_cost.record")} canCorrect={["production.correct","inventory.move","inventory.adjust"].every(p=>permissions.includes(p))} canClose={permissions.includes("production.close")} canWaste={permissions.includes("production.waste.record")} request={request}/>}
     {permissions.includes("inventory.view")&&modules.includes("inventory")&&<RawWaste base={base} canRecord={permissions.includes("production.raw_waste.record")} request={request}/>}
     {["production.direct_cost.view","orders.view","inventory.view"].every(p=>permissions.includes(p))&&["orders","inventory"].every(m=>modules.includes(m))&&<AllocationPreview base={base} day={day} request={request}/>}
     {["production.shared_cost.view","orders.view","inventory.view"].every(p=>permissions.includes(p))&&["orders","inventory"].every(m=>modules.includes(m))&&<SharedCosts base={base} canRecord={permissions.includes("production.shared_cost.record")} request={request}/>}
@@ -104,8 +106,8 @@ function PlantProduction({organization,plant,permissions,modules,request}:{organ
     </section>}
   </>;
 }
-export function Production({organization,plants,permissions,modules,request}:{organization:string;plants:Plant[];permissions:string[];modules:string[];request:Request}){
+export function Production({organization,plants,permissions,modules,isCurrent,request}:{organization:string;plants:Plant[];permissions:string[];modules:string[];isCurrent:boolean;request:Request}){
   const [id,setId]=useState(plants[0]?.id??"");
   const plant=plants.find(p=>p.id===id)??plants[0];
-  return <section className="crm"><h2>Výroba a receptury</h2><p>Plánování s materiálovými normami, nikoli řízení technologie.</p>{plant?<><label>Betonárna<select value={plant.id} onChange={e=>setId(e.target.value)}>{plants.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><PlantProduction key={organization+plant.id} organization={organization} plant={plant} permissions={permissions} modules={modules} request={request}/></>:<p>Nemáte dostupnou betonárnu.</p>}</section>;
+  return <section className="crm"><h2>Výroba a receptury</h2><p>Plánování s materiálovými normami, nikoli řízení technologie.</p>{plant?<><label>Betonárna<select value={plant.id} onChange={e=>setId(e.target.value)}>{plants.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><PlantProduction key={organization+plant.id} organization={organization} plant={plant} permissions={permissions} modules={modules} isCurrent={isCurrent} request={request}/></>:<p>Nemáte dostupnou betonárnu.</p>}</section>;
 }

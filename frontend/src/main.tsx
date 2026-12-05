@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { Administration, permissionLabels } from "./Administration";
 import { AccountSecurity } from "./AccountSecurity";
@@ -10,13 +10,20 @@ import { Transport } from "./Transport";
 import { Inventory } from "./Inventory";
 import { Production } from "./Production";
 import { Brand, Workspace, type WorkspaceSection } from "./Workspace";
+import { ThemeToggle } from "./ThemeToggle";
 import "./erp.css";
+import "./theme.css";
 
 type Organization = { id: string; name: string; role: string; permissions: string[] };
 type Session = { authenticated: boolean; username?: string; organizations?: Organization[] };
 type Detail = { enabled_modules:string[]; id: string; name: string; plants: { id: string; name: string; timezone?:string }[]; permissions: string[] };
 
 const roles: Record<string, string> = { owner: "Majitel", deputy: "Zástupce", staff: "Zaměstnanec" };
+
+function organizationFromLocation(organizations: Organization[] = []) {
+  const preferred = new URLSearchParams(window.location.search).get("organization");
+  return organizations.find(org => org.id === preferred)?.id ?? organizations[0]?.id ?? "";
+}
 function csrf() {
   return document.cookie.split("; ").find(s => s.startsWith("csrftoken="))?.split("=")[1] ?? "";
 }
@@ -47,13 +54,26 @@ function App() {
   const [selected, setSelected] = useState("");
   const [detail, setDetail] = useState<Detail | null>(null);
   const [detailError, setDetailError] = useState("");
+  const [dispatchRevision, setDispatchRevision] = useState(0);
+  const refreshDispatch = useCallback(() => setDispatchRevision(current => current + 1), []);
   async function refresh() {
     const next = await request<Session>("/api/v1/session/");
     setSession(next);
-    setSelected(next.organizations?.[0]?.id ?? "");
+    setSelected(organizationFromLocation(next.organizations));
     setDetail(null);
   }
+  function selectOrganization(id: string) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("organization", id);
+    window.history.replaceState(window.history.state, "", url);
+    setSelected(id);
+  }
   useEffect(() => { refresh().catch(() => setError("Server není dostupný.")); }, []);
+  useEffect(() => {
+    const onHistory = () => setSelected(organizationFromLocation(session?.organizations));
+    window.addEventListener("popstate", onHistory);
+    return () => window.removeEventListener("popstate", onHistory);
+  }, [session]);
   useEffect(() => {
     let cancelled = false;
     setDetail(null);
@@ -104,7 +124,7 @@ function App() {
   if (!session?.authenticated) {
     return <main className="erp-auth">
       <div className="erp-auth-pane">
-        <Brand />
+        <header className="erp-auth-header"><Brand /><ThemeToggle /></header>
         <div className="erp-auth-content">
           {notifications}
           {!session ? !error && <p role="status">Načítání relace…</p> : inviteMode ?
@@ -165,17 +185,20 @@ function App() {
       view: has(["orders"], ["orders.view"]) && (route =>
         <Orders key={selected} organization={selected} plants={ready.plants} permissions={ready.permissions}
           plannerView={route === "plan" ? "calendar" : route === "plan/den" ? "day" : route === "plan/poznamky" ? "notes" : undefined}
-          dispatchEnabled={ready.enabled_modules.includes("dispatch")} canCreate={canCalculate} request={request} />) },
+          dispatchEnabled={ready.enabled_modules.includes("dispatch")} canCreate={canCalculate}
+          revision={dispatchRevision} onRefresh={refreshDispatch} request={request} />) },
     { id: "doprava", label: "Doprava", description: "Jízdy, řidiči a čerpadla",
       view: has(["transport"], ["transport.view"]) &&
-        <Transport key={selected} organization={selected} plants={ready.plants} permissions={ready.permissions} request={request} /> },
+        <Transport key={selected} organization={selected} plants={ready.plants} permissions={ready.permissions}
+          revision={dispatchRevision} onRefresh={refreshDispatch} request={request} /> },
     { id: "vyroba", label: "Výroba", description: "Receptury a výrobní úkoly",
-      view: has(["production"], ["production.view"]) &&
+      view: has(["production"], ["production.view"]) && (route =>
         <Production key={selected} organization={selected} plants={ready.plants} permissions={ready.permissions}
-          modules={ready.enabled_modules} request={request} /> },
+          modules={ready.enabled_modules} isCurrent={route === "vyroba"} request={request} />) },
     { id: "sklad", label: "Sklad", description: "Materiály a pohyby zásob",
-      view: has(["inventory"], ["inventory.view"]) &&
-        <Inventory key={selected} organization={selected} plants={ready.plants} permissions={ready.permissions} request={request} /> },
+      view: has(["inventory"], ["inventory.view"]) && (route =>
+        <Inventory key={selected} organization={selected} plants={ready.plants} permissions={ready.permissions}
+          isCurrent={route === "sklad"} request={request} />) },
     { id: "zakaznici", label: "Zákazníci", description: "Adresář, kontakty a provozovny",
       view: has(["crm"], ["crm.view"]) &&
         <Customers key={selected} organization={selected} permissions={ready.permissions} request={request} /> },
@@ -201,11 +224,12 @@ function App() {
 
   return <Workspace organization={session.organizations && session.organizations.length > 1 ?
     <label className="erp-org-select">Organizace
-      <select value={selected} onChange={event => setSelected(event.target.value)}>
+      <select value={selected} onChange={event => selectOrganization(event.target.value)}>
         {session.organizations.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}
       </select>
     </label> : <strong>{member?.name ?? "Bez přidělené organizace"}</strong>}
     username={session.username ?? ""} role={member && (roles[member.role] ?? member.role)}
+    organizationId={ready?.id ?? ""} request={request} onDispatchChange={refreshDispatch}
     sections={sections.filter(section => section.view)} plants={ready?.plants}
     canAddPlant={permits(["plants.manage"])} canManageModules={permits(["modules.manage"])}
     notices={<>{notifications}{detailError && <p className="erp-alert" role="alert">{detailError}</p>}</>}

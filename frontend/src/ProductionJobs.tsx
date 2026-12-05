@@ -10,7 +10,7 @@ type Options={order_id:string;order_version:number;eligible:boolean;lines:Option
 type Job={id:string;order_id:string;product_name:string;sku:string;recipe_version:number;quantity_m3:string;produced_m3:string;remaining_m3:string;unmet_m3:string;closure_eligible:boolean;closure:{id:string;reason:string;author:string;created_at:string;planned_m3:string;produced_m3:string}|null;cancelled:boolean;version:number;reason:string;author:string;created_at:string;materials:{product_id:string;name:string;unit:string;quantity:string;remaining_reserved:string}[]};
 type Material={product_id:string;name:string;sku:string;unit:string;known_stock:string;reserved:string;available:string|null;deficit:string|null;stock_complete:boolean;locations:number;unknown_locations:number};
 const fmt=(n:string|null,u:string)=>n===null?"Neznámé":Number(n).toLocaleString("cs-CZ",{maximumFractionDigits:3})+" "+(u==="m3"?"m³":u);
-export function ProductionJobs({base,organization,plantId,canPlan,canRecord,canViewCosts,canViewDirectCosts,canRecordDirectCosts,canCorrect,canClose,canWaste,request}:{base:string;organization:string;plantId:string;canPlan:boolean;canRecord:boolean;canViewCosts:boolean;canViewDirectCosts:boolean;canRecordDirectCosts:boolean;canCorrect:boolean;canClose:boolean;canWaste:boolean;request:Request}){
+export function ProductionJobs({base,organization,plantId,isCurrent,canPlan,canRecord,canViewCosts,canViewDirectCosts,canRecordDirectCosts,canCorrect,canClose,canWaste,request}:{base:string;organization:string;plantId:string;isCurrent:boolean;canPlan:boolean;canRecord:boolean;canViewCosts:boolean;canViewDirectCosts:boolean;canRecordDirectCosts:boolean;canCorrect:boolean;canClose:boolean;canWaste:boolean;request:Request}){
   const [batchJob,setBatchJob]=useState("");
   const [costOrder,setCostOrder]=useState("");
   const [orders,setOrders]=useState<{orders:Order[];has_next:boolean}|null>(null);
@@ -29,25 +29,29 @@ export function ProductionJobs({base,organization,plantId,canPlan,canRecord,canV
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   useEffect(()=>{
+    if(!isCurrent)return;
     let stop=false;setOrders(null);
     if(canPlan)request<{orders:Order[];has_next:boolean}>("/api/v1/organizations/"+organization+"/orders/?"+new URLSearchParams({plant:plantId,status:"planned",page:String(orderPage)})).then(v=>{if(!stop)setOrders(v);}).catch(e=>{if(!stop)setError(e instanceof Error?e.message:"Objednávky nelze načíst.");});
     return()=>{stop=true;};
-  },[organization,plantId,orderPage,revision,canPlan]);
+  },[organization,plantId,orderPage,revision,canPlan,isCurrent]);
   useEffect(()=>{
+    if(!isCurrent)return;
     let stop=false;setOptions(null);
     if(selected&&canPlan)request<Options>(base+"jobs/options/"+selected.id+"/").then(v=>{if(!stop)setOptions(v);}).catch(e=>{if(!stop)setError(e instanceof Error?e.message:"Položky nelze načíst.");});
     return()=>{stop=true;};
-  },[base,selected?.id,revision,canPlan]);
+  },[base,selected?.id,revision,canPlan,isCurrent]);
   useEffect(()=>{
+    if(!isCurrent)return;
     let stop=false;setJobs(null);
     request<{jobs:Job[];has_next:boolean}>(base+"jobs/?"+new URLSearchParams({page:String(page),active:active?"1":"0"})).then(v=>{if(!stop)setJobs(v);}).catch(e=>{if(!stop)setError(e instanceof Error?e.message:"Úkoly nelze načíst.");});
     return()=>{stop=true;};
-  },[base,page,active,revision]);
+  },[base,page,active,revision,isCurrent]);
   useEffect(()=>{
+    if(!isCurrent)return;
     let stop=false;setMaterials(null);
     request<{materials:Material[]}>(base+"availability/").then(v=>{if(!stop)setMaterials(v.materials);}).catch(e=>{if(!stop)setError(e instanceof Error?e.message:"Dostupnost nelze načíst.");});
     return()=>{stop=true;};
-  },[base,revision]);
+  },[base,revision,isCurrent]);
   useEffect(()=>{if(!canClose)setClosure(null);},[canClose]);
   function refresh(){setDraft(null);setCancellation(null);setClosure(null);setError("");setNotice("");setRevision(n=>n+1);}
   async function reserve(e:FormEvent){

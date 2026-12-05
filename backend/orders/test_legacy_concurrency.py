@@ -11,6 +11,8 @@ from . import tests as order_test_fixtures
 from .models import LegacySource,LegacyDraftOrigin,Order
 from .legacy_sources import register
 from .legacy_draft import transfer
+from .services import create_dispatch_order
+from catalog.calculation import process
 
 
 class LegacyConcurrencyTests(TransactionTestCase):
@@ -48,6 +50,16 @@ class LegacyConcurrencyTests(TransactionTestCase):
         results=self.race(register,[other,{**other,"request_id":str(uuid4())}])
         self.assertEqual(sum(result is not None for result,_ in results),1)
         self.assertEqual(LegacySource.objects.count(),2)
+
+    def test_distinct_order_requests_cannot_claim_same_minute(self):
+        preview=process(self.owner,self.org,self.calc_data)
+        data={"plant_id":str(self.a.pk),"scheduled_local":"2027-01-05T20:00","address":"Synthetic site"}
+        payload={"customer_id":str(self.customer.pk),"product_id":str(self.product.pk),"quantity":"2.5",
+            "phone":"000000001","fingerprint":preview["fingerprint"]}
+        requests=[{**data,"dispatch":{**payload,"request_id":str(uuid4())}} for _ in range(2)]
+        results=self.race(create_dispatch_order,requests)
+        self.assertEqual(sorted(created for _,created in results),[False,True])
+        self.assertEqual((Order.objects.count(),Calculation.objects.count()),(1,1))
 
     def test_concurrent_import_creates_one_draft_and_origin(self):
         data=order_test_fixtures.OrderTests.legacy_draft_payload(self)

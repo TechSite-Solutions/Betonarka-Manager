@@ -9,10 +9,13 @@ from transport.models import Trip
 from transport.progress import progress
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
+from django.utils.timezone import now
 from core.admin_views import scoped, fail
 from core.models import ModuleState
-from core.services import require_plant_access
+from core.services import has_permission, require_plant_access
+from crm.models import PaymentStatusSnapshot
 from catalog.calculation import uuid_value
+from .attention import with_work_started
 from .models import Order
 from .services import pump_status, rows, schedule
 
@@ -22,7 +25,7 @@ MAX_MONTH_ORDERS = 10000
 def volume(value):
     return format(value, ".3f")
 
-def projection(actor,org,plant_id,anchor,view):
+def projection(actor,org,plant_id,anchor,view,*,include_payment=True):
     # rows() enforces orders.view, organization membership and order module.
     queryset=rows(actor,org)
     if not ModuleState.objects.filter(organization=org,key="dispatch",enabled=True).exists():
@@ -50,9 +53,15 @@ def projection(actor,org,plant_id,anchor,view):
     upper=schedule(end.isoformat()+"T00:00",plant)
     selected=queryset.filter(plant=plant,scheduled_at__gte=lower,scheduled_at__lt=upper).order_by("scheduled_at","id")
     detailed=view!="month"
+    checked_at=now()
     limit=MAX_ORDERS if detailed else MAX_MONTH_ORDERS
+    payment_snapshot = None
+    if (include_payment and detailed and has_permission(actor,org,"crm.view")
+            and has_permission(actor,org,"crm.terms.view")
+            and ModuleState.objects.filter(organization=org,key="crm",enabled=True).exists()):
+        payment_snapshot=PaymentStatusSnapshot.objects.filter(organization=org).first()
     if detailed:
-        selected=selected.prefetch_related(Prefetch("trips",queryset=Trip.objects.filter(cancelled=False),to_attr="fulfillment_trips"))
+        selected=with_work_started(selected).prefetch_related(Prefetch("trips",queryset=Trip.objects.filter(cancelled=False),to_attr="fulfillment_trips"))
     records=list(selected[:limit+1])
     if len(records)>limit:
         raise ValidationError("Období obsahuje příliš mnoho objednávek. Zvolte kratší období nebo seznam objednávek.")
@@ -82,11 +91,16 @@ def projection(actor,org,plant_id,anchor,view):
             day["unclassified"]+=int(unknown)
         day["order_counts"][o.status]+=1
         if detailed:
+            payment_status=payment_snapshot.statuses.get(str(o.calculation.customer_id)) if payment_snapshot else None
             day["orders"].append({"id":str(o.pk),"version":o.version,"status":o.status,
                 "scheduled_local":local.strftime("%Y-%m-%dT%H:%M"),"customer_name":snap["customer_name"],
                 "customer_code":snap["customer_code"],"items":items,"concrete_m3":volume(concrete),
+                "phone":o.delivery.get("phone") or "", "fraction":o.delivery.get("fraction") or "",
+                "total":snap.get("total"), "winter_mix":o.delivery.get("winter_mix") is True,
+                **({"payment_status":payment_status,"payment_as_of":payment_snapshot.as_of.isoformat()} if payment_status else {}),
                 "pump_type":o.delivery.get("pump_type"),"pump_length":o.delivery.get("pump_length"),
                 "pump_confirmation":pump_status(o),
+                "due_unstarted":o.status!=Order.Status.CANCELLED and o.scheduled_at<=checked_at and not (o.has_departed or o.has_batch),
                 "unclassified":unknown,"confirmed_at":o.confirmed_at.isoformat() if o.confirmed_at else None,"fulfillment":progress(o,o.fulfillment_trips)})
     for day in days.values():
         day["planned_m3"]=volume(day.pop("planned"))

@@ -13,9 +13,12 @@ def health(request):
     return JsonResponse({"status": "ok"})
 
 from core import views, admin_views, invitation_views, account_views
+from core.activity import activity as workspace_activity
+from core.member_profile import organization_actions, profile as member_profile
 from crm import views as crm_views, commercial
 from catalog import views as catalog_views, calculation
 from orders import views as order_views, calendar as dispatch_calendar, planner_views, print_plan, preferences as planner_preferences, repeat as order_repeat, legacy_review, legacy_draft, legacy_sources
+from orders.attention import reminders as dispatch_reminders
 from transport import views as transport_views, routing, timeline, grade_review
 from inventory import views as inventory_views, purchase_views, valuation_views
 from production import views as production_views, job_views, raw_waste_views
@@ -26,12 +29,15 @@ urlpatterns = [
     path("api/v1/session/login/", views.sign_in),
     path("api/v1/session/logout/", views.sign_out),
     path("api/v1/organizations/<uuid:organization_id>/", views.organization_detail),
+    path("api/v1/organizations/<uuid:organization_id>/activity/", workspace_activity),
     path("api/v1/organizations/<uuid:organization_id>/members/", admin_views.members),
+    path("api/v1/organizations/<uuid:organization_id>/members/<int:member_id>/profile/", member_profile),
     path("api/v1/organizations/<uuid:organization_id>/members/<int:member_id>/", admin_views.member_change),
     path("api/v1/organizations/<uuid:organization_id>/members/<int:member_id>/scope/", admin_views.member_scope),
     path("api/v1/organizations/<uuid:organization_id>/plants/", admin_views.plants),
     path("api/v1/organizations/<uuid:organization_id>/modules/", admin_views.modules),
     path("api/v1/organizations/<uuid:organization_id>/audit/", admin_views.audit),
+    path("api/v1/organizations/<uuid:organization_id>/actions/", organization_actions),
     path("api/v1/organizations/<uuid:organization_id>/invitations/", invitation_views.manage),
     path("api/v1/organizations/<uuid:organization_id>/invitations/<uuid:invitation_id>/revoke/", invitation_views.revoke),
     path("api/v1/invitations/accept/", invitation_views.accept),
@@ -55,6 +61,7 @@ urlpatterns = [
     path("api/v1/organizations/<uuid:organization_id>/dispatch/calendar/", dispatch_calendar.period_calendar),
     path("api/v1/organizations/<uuid:organization_id>/dispatch/print/", print_plan.print_calendar),
     path("api/v1/organizations/<uuid:organization_id>/dispatch/preferences/", planner_preferences.view),
+    path("api/v1/organizations/<uuid:organization_id>/dispatch/<uuid:plant_id>/reminders/", dispatch_reminders),
     path("api/v1/organizations/<uuid:organization_id>/dispatch/<uuid:plant_id>/planner-board/", planner_views.board),
     path("api/v1/organizations/<uuid:organization_id>/dispatch/<uuid:plant_id>/planner-items/", planner_views.items),
     path("api/v1/organizations/<uuid:organization_id>/dispatch/<uuid:plant_id>/planner-items/<uuid:item_id>/", planner_views.item),
@@ -82,6 +89,7 @@ urlpatterns = [
     path("api/v1/organizations/<uuid:organization_id>/inventory/<uuid:plant_id>/storages/", inventory_views.storages),
     path("api/v1/organizations/<uuid:organization_id>/inventory/<uuid:plant_id>/storages/<uuid:storage_id>/movements/", inventory_views.movements),
     path("api/v1/organizations/<uuid:organization_id>/production/<uuid:plant_id>/products/", production_views.products),
+    path("api/v1/organizations/<uuid:organization_id>/production/<uuid:plant_id>/zeman-history/", production_views.zeman_history),
     path("api/v1/organizations/<uuid:organization_id>/production/<uuid:plant_id>/recipes/<uuid:product_id>/", production_views.recipes),
     path("api/v1/organizations/<uuid:organization_id>/production/<uuid:plant_id>/demand/", production_views.demand),
     path("api/v1/organizations/<uuid:organization_id>/production/<uuid:plant_id>/availability/", job_views.availability),

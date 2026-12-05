@@ -16,6 +16,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "core.action_audit.UserActionAudit",
 ]
 DATABASES = {"default": {
     "ENGINE": "django.db.backends.postgresql",

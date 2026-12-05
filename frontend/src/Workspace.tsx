@@ -1,4 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { ThemeToggle } from "./ThemeToggle";
+import {useWorkspaceActivity} from "./workspaceActivity";
 
 type Plant = { id: string; name: string };
 type NavigationLink = { id: string; label: string };
@@ -9,6 +11,9 @@ export type WorkspaceSection = NavigationLink & {
 };
 type WorkspaceProps = {
   organization: ReactNode;
+  organizationId:string;
+  request:<T>(url:string)=>Promise<T>;
+  onDispatchChange:()=>void;
   username: string;
   role?: string;
   sections: WorkspaceSection[];
@@ -33,7 +38,7 @@ function readLocation() {
 }
 
 export function Workspace({
-  organization, username, role, sections, plants, canAddPlant, canManageModules, notices, loading, signOut, busy,
+  organization, organizationId, request, onDispatchChange, username, role, sections, plants, canAddPlant, canManageModules, notices, loading, signOut, busy,
 }: WorkspaceProps) {
   const [location, setLocation] = useState(readLocation);
   const [requested, target] = location;
@@ -45,6 +50,8 @@ export function Workspace({
   const active = navigation.some(item => item.id === shortcut) ? shortcut
     : sections.some(item => item.id === requested) ? requested
     : (!requested && hasPlanner) ? "plan" : "prehled";
+  const activitySection = hasPlanner && (active.startsWith("plan") || active==="objednavky") ? "plan" : active;
+  const activity = useWorkspaceActivity({organizationId,username,section:activitySection,request,onDispatchChange});
 
   useEffect(() => {
     const read = () => setLocation(readLocation());
@@ -66,7 +73,10 @@ export function Workspace({
   }, [active, target]);
 
   function navLink(id: string, label: string) {
-    return <a key={id} href={"#" + id} aria-current={active === id ? "page" : undefined}>{label}</a>;
+    const count = activity[id] ?? 0;
+    return <a key={id} href={"#" + id} aria-current={active === id ? "page" : undefined}>
+      {label}{count>0 && <span className="erp-nav-unread"> ({count})</span>}
+    </a>;
   }
 
   const setup = plants && ((!plants.length && canAddPlant) || (!modules.length && canManageModules));
@@ -94,6 +104,7 @@ export function Workspace({
     </aside>
     <div className="erp-workspace">
       <main className="erp-main">
+        <header className="erp-topbar"><ThemeToggle /></header>
         {notices}
         {loading && <p role="status">Načítání organizace…</p>}
         <section className="erp-overview workspace-view" hidden={active !== "prehled"}>

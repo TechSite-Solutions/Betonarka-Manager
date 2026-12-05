@@ -186,3 +186,19 @@ class SharedCostEvidence(models.Model):
             models.UniqueConstraint(fields=["plant","source","document","line_reference"],name="production_shared_cost_source_line"),
             models.UniqueConstraint(fields=["plant","request_id"],name="production_shared_cost_request"),
         ]
+
+class ZemanMonth(models.Model):
+    """Reconciled monthly history for analytics and historical recipe estimates."""
+
+    plant = models.ForeignKey("core.Plant", on_delete=models.PROTECT, related_name="zeman_months")
+    month = models.DateField()
+    fingerprint = models.CharField(max_length=64)
+    quantity_m3 = models.DecimalField(max_digits=15, decimal_places=3)
+    materials = models.JSONField()
+    recipes = models.JSONField()
+    imported_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["plant", "month"], name="zeman_month_plant_unique"),
+        ]

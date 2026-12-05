@@ -1,8 +1,8 @@
 export type DispatchFieldsValue = {
-  fraction: string; pump_type: string; pump_length: number | null; pump_notes: string; notes: string;
+  fraction: string; pump_type: string; pump_length: number | null; pump_notes: string; notes: string; winter_mix: boolean;
 };
 export const emptyDispatchFields: DispatchFieldsValue = {
-  fraction: "", pump_type: "none", pump_length: null, pump_notes: "", notes: "",
+  fraction: "", pump_type: "none", pump_length: null, pump_notes: "", notes: "", winter_mix: false,
 };
 export const pumpLabels: Record<string, string> = {
   none: "Bez čerpadla", small: "Malé čerpadlo", large: "Velké čerpadlo",
@@ -31,6 +31,8 @@ export function DispatchFields({value, onChange}: {
         {Object.entries(pumpLabels).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
       </select></label>
     </div>
+    <label className="planner-checkbox"><input type="checkbox" checked={value.winter_mix}
+      onChange={event => onChange({...value, winter_mix:event.target.checked})} /> Zimní režim</label>
     {value.pump_type === "large" && <label>Délka ramene (m)<input type="number" min={36} max={300} step={1} required
       value={value.pump_length ?? ""} onChange={event => onChange({
         ...value, pump_length:event.target.value === "" ? null : event.target.valueAsNumber,

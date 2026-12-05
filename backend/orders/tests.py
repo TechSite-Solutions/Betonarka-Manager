@@ -48,9 +48,9 @@ class OrderTests(TestCase):
             "scheduled_local":"2027-01-05T08:30","site_id":str(self.site.pk),"contact_id":str(self.contact.pk)}
     def post(self,data,url=None,client=None):
         return (client or self.client).post(url or self.url,data,content_type="application/json")
-    def create(self,plant=None):
+    def create(self,plant=None,when="2027-01-05T08:30"):
         self.client.force_login(self.owner)
-        response=self.post(self.payload(plant))
+        response=self.post({**self.payload(plant),"scheduled_local":when})
         self.assertEqual(response.status_code,201,response.content)
         return response.json()
     def test_create_saved_price_and_no_duplicate(self):
@@ -76,13 +76,13 @@ class OrderTests(TestCase):
                 "customer_id": str(self.customer.pk), "product_id": str(self.product.pk), "quantity": "2.5",
                 "request_id": str(uuid4()), "fingerprint": price["fingerprint"], "phone": "000000003",
                 "contact_name": "Synthetic contact", "email": "dispatch@example.invalid",
-                "pump_type": "large", "pump_length": 42, "fraction": "8/16", "notes": "Synthetic gate note",
+                "pump_type": "large", "pump_length": 42, "fraction": "8/16", "winter_mix": True, "notes": "Synthetic gate note",
             }}
         self.assertEqual(self.post({**data, "plant_id": str(self.c.pk)}).status_code, 403)
         self.client.force_login(self.reader)
         self.assertEqual(self.post(data).status_code, 403)
         self.client.force_login(self.owner)
-        for override in ({"pump_length": 35}, {"phone": ""}, {"fingerprint": "0"*64}):
+        for override in ({"pump_length": 35}, {"phone": ""}, {"fingerprint": "0"*64}, {"winter_mix": "yes"}):
             response = self.post({**data, "dispatch": {**data["dispatch"], **override}})
             self.assertEqual(response.status_code, 400, response.content)
         self.assertFalse(Calculation.objects.filter(request_id=data["dispatch"]["request_id"]).exists())
@@ -93,6 +93,7 @@ class OrderTests(TestCase):
         self.assertEqual(result["status"], "draft")
         self.assertEqual(result["total"], "7500.00")
         self.assertEqual(result["delivery"]["pump_length"], 42)
+        self.assertIs(result["delivery"]["winter_mix"],True)
         self.assertEqual(result["delivery"]["notes"], "Synthetic gate note")
         self.assertNotIn("_dispatch_submission", result["delivery"])
         self.assertNotIn("Synthetic gate note", str(result["history"]))
@@ -108,6 +109,7 @@ class OrderTests(TestCase):
         updated = self.post(correction,self.url+result["id"]+"/delivery/")
         self.assertEqual(updated.status_code, 200, updated.content)
         self.assertEqual(updated.json()["delivery"]["pump_type"], "small")
+        self.assertIs(updated.json()["delivery"]["winter_mix"],True)
         self.assertIsNone(updated.json()["delivery"]["pump_length"])
         event=updated.json()["history"][0]
         self.assertEqual(event["before"]["delivery_values"],{"pump_type":"large","pump_length":42})
@@ -263,8 +265,8 @@ class OrderTests(TestCase):
     def test_calendar_volumes_scope_and_status(self):
         set_module(self.owner,self.org,"dispatch",True,"Enable dispatch")
         a=self.create()
-        b=self.create()
-        c=self.create()
+        b=self.create(when="2027-01-05T08:31")
+        c=self.create(when="2027-01-05T08:32")
         self.create(self.b)
         self.client.force_login(self.owner)
         self.assertEqual(self.post({"version":1,"status":"planned","reason":"Plan"},self.url+a["id"]+"/").status_code,200)
@@ -287,6 +289,24 @@ class OrderTests(TestCase):
         set_module(self.owner,self.org,"dispatch",False,"Disable dispatch")
         self.assertEqual(self.week().status_code,403)
         self.assertEqual(self.client.get(self.url).status_code,200)
+
+    def test_same_minute_is_occupied_until_cancelled(self):
+        first=self.create(when="2027-01-05T20:00")
+        data={**self.payload(),"scheduled_local":"2027-01-05T20:00"}
+        response=self.post(data)
+        self.assertEqual(response.status_code,400,response.content)
+        self.assertIn("obsazený",response.json()["error"])
+        response=self.post({**data,"scheduled_local":"2027-01-05T20:01"})
+        self.assertEqual(response.status_code,201,response.content)
+        second=response.json()
+        self.create(self.b,when="2027-01-05T20:00")
+        move={"action":"edit","version":1,"scheduled_local":"2027-01-05T20:00"}
+        response=self.post(move,self.url+second["id"]+"/")
+        self.assertEqual(response.status_code,400,response.content)
+        self.assertEqual(self.post({"version":1,"status":"cancelled","reason":"Synthetic cancel"},self.url+first["id"]+"/").status_code,200)
+        response=self.post(move,self.url+second["id"]+"/")
+        self.assertEqual(response.status_code,200,response.content)
+        self.assertEqual(response.json()["scheduled_local"],"2027-01-05T20:00")
 
     def test_calendar_local_week_boundaries_dst(self):
         set_module(self.owner,self.org,"dispatch",True,"Enable dispatch")
@@ -318,7 +338,7 @@ class OrderTests(TestCase):
             line.pop("category",None)
         legacy=Calculation.objects.create(organization=self.org,customer=self.customer,author=self.owner,
             request_id=uuid4(),fingerprint=fingerprint(snapshot),snapshot=snapshot)
-        r=self.post({**self.payload(),"calculation_id":str(legacy.pk)})
+        r=self.post({**self.payload(),"calculation_id":str(legacy.pk),"scheduled_local":"2027-01-05T08:31"})
         self.assertEqual(r.status_code,201,r.content)
         day=self.week().json()["days"][1]
         self.assertEqual(day["draft_m3"],"2.500")
@@ -614,7 +634,17 @@ class OrderTests(TestCase):
     def test_calendar_period_validation_permissions_and_month_privacy(self):
         set_module(self.owner,self.org,"dispatch",True,"Enable dispatch")
         order=self.create()
+        updated=self.post({
+            "version":order["version"],"address_mode":"keep","contact_mode":"keep",
+            "confirm_delivery_change":True,"reason":"Set calendar fraction",
+            "dispatch_fields":{"fraction":"8/16","winter_mix":True},
+        },self.url+order["id"]+"/delivery/")
+        self.assertEqual(updated.status_code,200,updated.content)
+        winter_history=updated.json()["history"][0]
+        self.assertIs(winter_history["before"]["delivery_values"]["winter_mix"],False)
+        self.assertIs(winter_history["after"]["delivery_values"]["winter_mix"],True)
         self.create(self.b)
+        revise_price(self.owner,self.org,self.product.pk,None,{"version":1,"unit_price":"4000","reason":"New list price"})
         url=f"/api/v1/organizations/{self.org.pk}/dispatch/calendar/"
         params={"plant":str(self.a.pk),"view":"month","date":"2027-01-01"}
         self.client.force_login(self.reader)
@@ -625,6 +655,17 @@ class OrderTests(TestCase):
         self.assertEqual(data["count"],1)
         self.assertNotIn(order["id"],response.content.decode())
         self.assertNotIn(order["customer_name"],response.content.decode())
+        self.assertNotContains(response,self.contact.phone)
+        self.assertNotContains(response,order["total"])
+        for view,anchor,index in (("day","2027-01-05",0),("week","2027-01-04",1)):
+            detailed=self.client.get(url,{**params,"view":view,"date":anchor})
+            self.assertEqual(detailed.status_code,200,detailed.content)
+            entry=detailed.json()["days"][index]["orders"][0]
+            self.assertEqual(entry["phone"],self.contact.phone)
+            self.assertEqual(entry["fraction"],"8/16")
+            self.assertIs(entry["winter_mix"],True)
+            self.assertEqual(entry["total"],"7500.00")
+            self.assertNotIn("email",entry)
         for delta in ({"view":"invalid"},{"date":"2027-01-02"},{"date":"2027-02-30"},{"date":"2200-01-01"},{"view":"week","date":"2027-01-05"}):
             self.assertEqual(self.client.get(url,{**params,**delta}).status_code,400,delta)
         self.assertEqual(self.client.get(url,{**params,"plant":str(self.b.pk)}).status_code,403)
@@ -638,17 +679,39 @@ class OrderTests(TestCase):
         self.assertEqual(self.client.get(url,params).status_code,403)
 
 
+    def test_calendar_payment_star_requires_evidence_and_commercial_access(self):
+        from io import StringIO
+
+        from crm.commercial import revise
+        from crm.payment_status import COLUMNS, load_snapshot
+
+        set_module(self.owner,self.org,"dispatch",True,"Enable dispatch")
+        self.create()
+        revise(self.owner,self.org,self.customer.pk,{"version":0,"discount_kind":"none","discount_value":"0","rating":5,
+            "tier":"standard","priority":False,"reason":"Synthetic rating"})
+        self.client.force_login(self.owner)
+        self.assertNotIn("payment_status",self.week().json()["days"][1]["orders"][0])
+        csv=StringIO(",".join(COLUMNS)+"\n"+f"{self.customer.code},INV-TEST,2026-01-20,2026-01-21\n")
+        load_snapshot(self.owner,self.org,csv,date(2026,1,31),apply=True)
+        status=self.week().json()["days"][1]["orders"][0]
+        self.assertEqual(status["payment_status"],"late")
+        self.assertEqual(status["payment_as_of"],"2026-01-31")
+        self.assertNotIn("customer_rating",status)
+        self.assertNotIn("INV-TEST",str(status))
+        self.client.force_login(self.reader)
+        self.assertNotIn("payment_status",self.week().json()["days"][1]["orders"][0])
+
     def test_print_plan_modes_filter_escaping_and_no_mutation(self):
         set_module(self.owner,self.org,"dispatch",True,"Enable dispatch")
         self.client.force_login(self.owner)
         planned=self.create()
-        cancelled=self.create()
+        cancelled=self.create(when="2027-01-05T08:31")
         self.assertEqual(self.post({"version":1,"status":"planned","reason":"Plan"},self.url+planned["id"]+"/").status_code,200)
         self.assertEqual(self.post({"version":1,"status":"cancelled","reason":"Cancel"},self.url+cancelled["id"]+"/").status_code,200)
         # Synthetic special characters in a saved calculation must render as text.
         from crm.models import Customer
         Customer.objects.filter(pk=self.customer.pk).update(name="<script>alert(1)</script>")
-        self.create()
+        self.create(when="2027-01-05T08:32")
         url=f"/api/v1/organizations/{self.org.pk}/dispatch/print/"
         before=(Order.objects.count(),AuditEvent.objects.count())
         params={"plant":str(self.a.pk),"view":"day","date":"2027-01-05","status":"active"}
@@ -659,13 +722,17 @@ class OrderTests(TestCase):
         self.assertIn("default-src 'none'",response["Content-Security-Policy"])
         self.assertContains(response,"&lt;script&gt;alert(1)&lt;/script&gt;")
         self.assertNotContains(response,"<script>")
-        self.assertContains(response,"08:30",count=2)
+        self.assertContains(response,"08:30",count=1)
+        self.assertContains(response,"08:32",count=1)
+        self.assertNotContains(response,"08:31")
         self.assertNotContains(response,self.site.address)
         self.assertNotContains(response,self.contact.phone)
+        self.assertNotContains(response,planned["total"])
         self.assertNotContains(response,planned["id"])
         self.assertContains(response,"Objednávky dle filtru: 2")
         week=self.client.get(url,{**params,"view":"week","date":"2027-01-04","status":"all"})
-        self.assertContains(week,"08:30",count=3)
+        for time in ("08:30","08:31","08:32"):
+            self.assertContains(week,time,count=1)
         month=self.client.get(url,{**params,"view":"month","date":"2027-01-01"})
         self.assertContains(month,"Měsíční plán")
         self.assertNotContains(month,planned["customer_name"])
@@ -817,9 +884,9 @@ class OrderTests(TestCase):
 
     def test_legacy_mapping_review_current_price_and_possible_duplicates(self):
         from catalog.models import Calculation
-        first=self.create()
         cancelled=self.create()
         self.assertEqual(self.post({"version":1,"status":"cancelled","reason":"Synthetic cancel"},self.url+cancelled["id"]+"/").status_code,200)
+        first=self.create()
         self.create(self.b)
         self.assertEqual(self.post({**self.payload(),"scheduled_local":"2027-01-05T08:31"}).status_code,201)
         revise_price(self.owner,self.org,self.product.pk,None,{"version":1,"unit_price":"4000","reason":"Current synthetic price"})

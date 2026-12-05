@@ -32,6 +32,12 @@ def schedule(value,plant):
     except (ValueError,ZoneInfoNotFoundError,OverflowError) as exc:
         raise ValidationError("Neplatný nebo nejednoznačný místní čas.") from exc
 
+def require_free_order_time(plant, scheduled):
+    """Call under the organization lock shared by all order writers."""
+    if Order.objects.filter(plant=plant, scheduled_at=scheduled).exclude(status=Order.Status.CANCELLED).exists():
+        raise ValidationError("Tento čas je už obsazený jinou objednávkou. Vyberte jinou minutu.")
+
+
 def rows(actor,org):
     authorize(actor,org,"orders.view")
     return Order.objects.filter(organization=org,plant__in=visible_plants(actor,org)).select_related("plant","calculation","created_by")
@@ -92,7 +98,7 @@ def detail(order):
         "history":[{"action":a.action,"actor":a.actor.username,"before":a.before,"after":a.after,
             "reason":a.reason,"created_at":a.created_at.isoformat()} for a in history]}
 
-DISPATCH_FIELDS = ("fraction", "pump_type", "pump_length", "notes", "pump_notes")
+DISPATCH_FIELDS = ("fraction", "pump_type", "pump_length", "notes", "pump_notes", "winter_mix")
 
 
 def public_delivery(order):
@@ -118,6 +124,10 @@ def dispatch_fields(data):
         note = text_field(data, "pump_notes", 2000)
         if pump != "none":
             fields["pump_notes"] = note
+    if "winter_mix" in data:
+        if type(data["winter_mix"]) is not bool:
+            raise ValidationError("Neplatná volba zimního režimu.")
+        fields["winter_mix"] = data["winter_mix"]
     return fields
 
 
@@ -154,8 +164,10 @@ def create_order(actor,org,data):
         raise ValidationError("Některé produkty již nejsou dostupné.")
     if Order.objects.filter(calculation=calculation).exists():
         raise ValidationError("Z této kalkulace již vznikla objednávka.")
+    scheduled=schedule(data.get("scheduled_local"),plant)
+    require_free_order_time(plant,scheduled)
     order=Order.objects.create(organization=org,plant=plant,calculation=calculation,
-        scheduled_at=schedule(data.get("scheduled_local"),plant),delivery=delivery_snapshot(customer,data),created_by=actor)
+        scheduled_at=scheduled,delivery=delivery_snapshot(customer,data),created_by=actor)
     _audit(org,actor,"order.created",order,after=state(order))
     return order
 
@@ -179,6 +191,7 @@ def create_dispatch_order(actor, org, data):
         if existing and existing.delivery.get("_dispatch_submission") == signed:
             return existing, False
         raise ValidationError("Identifikátor požadavku byl již použit.")
+    require_free_order_time(plant,scheduled)
     saved_data = process(actor, org, {
         "action": "save", "request_id": str(key), "fingerprint": payload.get("fingerprint"),
         "customer_id": payload.get("customer_id"),
@@ -277,13 +290,17 @@ def apply_schedule_change(actor,org,order,data,reason):
     if order.status==Order.Status.PLANNED or status==Order.Status.PLANNED:
         authorize(actor,org,"orders.plan")
     before=state(order)
-    order.scheduled_at=schedule(data["scheduled_local"],order.plant) if "scheduled_local" in data else order.scheduled_at
+    scheduled=schedule(data["scheduled_local"],order.plant) if "scheduled_local" in data else order.scheduled_at
+    if scheduled!=order.scheduled_at and status!=Order.Status.CANCELLED:
+        require_free_order_time(order.plant,scheduled)
+    changed_time=scheduled!=order.scheduled_at
+    order.scheduled_at=scheduled
     # Bookings must be explicitly released before a schedule/status change.
     from transport.models import Trip
-    if (order.scheduled_at.isoformat()!=before["scheduled_at"] or status!=order.status) and Trip.objects.filter(order=order,cancelled=False).exists():
+    if (changed_time or status!=order.status) and Trip.objects.filter(order=order,cancelled=False).exists():
         raise ValidationError("Objednávka má nezrušené rezervace dopravy. Nejprve je zrušte.")
     from production.models import ProductionJob
-    if (order.scheduled_at.isoformat()!=before["scheduled_at"] or status!=order.status) and ProductionJob.objects.filter(order=order,cancelled=False).exists():
+    if (changed_time or status!=order.status) and ProductionJob.objects.filter(order=order,cancelled=False).exists():
         raise ValidationError("Objednávka má aktivní výrobní úkoly. Nejprve uvolněte rezervace materiálu.")
     if status==Order.Status.PLANNED:
         customer=order.calculation.customer
@@ -292,7 +309,7 @@ def apply_schedule_change(actor,org,order,data,reason):
             raise ValidationError("Zákazník nebo produkt již není dostupný.")
     order.status=status
     update_fields=["scheduled_at","status","version","updated_at"]
-    if order.pump_confirmed_at and (order.scheduled_at.isoformat()!=before["scheduled_at"] or status==Order.Status.CANCELLED):
+    if order.pump_confirmed_at and (changed_time or status==Order.Status.CANCELLED):
         clear_pump_confirmation(order)
         update_fields.extend(["pump_confirmed_at","pump_confirmed_by"])
     order.version+=1

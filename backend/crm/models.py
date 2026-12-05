@@ -77,3 +77,20 @@ class CommercialTerms(models.Model):
             models.CheckConstraint(condition=Q(credit_limit__isnull=True)|Q(credit_limit__gte=0),name="crm_terms_credit_valid"),
             models.CheckConstraint(condition=Q(payment_days__isnull=True)|Q(payment_days__lte=365),name="crm_terms_payment_valid"),
         ]
+
+
+class PaymentStatusSnapshot(models.Model):
+    """Derived payment statuses from one verified, complete receivables export."""
+
+    organization = models.ForeignKey("core.Organization", on_delete=models.PROTECT)
+    as_of = models.DateField()
+    fingerprint = models.CharField(max_length=64)
+    statuses = models.JSONField()
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-as_of", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["organization", "as_of", "fingerprint"], name="crm_payment_status_replay"),
+        ]

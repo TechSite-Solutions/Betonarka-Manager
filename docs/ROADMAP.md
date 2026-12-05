@@ -1,5 +1,39 @@
 # Independent development roadmap
 
+## Dispatcher rehearsal
+
+The synthetic shift scenario now spans order intake, supplier reconfirmation, stock reservation and measured batch records, transport completion, live badges and the employee audit. The next operational gate is a staff-led trial with authorized data, scoped accounts and a verified recovery path.
+
+## Workspace activity and employee profiles
+
+The local implementation covers membership details, effective rights, plant scope, a permission-scoped workplace change feed and append-only request metadata. Six operational sections and administration can show unread changes when the corresponding business audit records are visible to the employee.
+
+Local training links open the DEMO organization directly for authorized members.
+
+Read-only dispatcher reminders cover due deliveries at the selected plant. The open calendar polls for updates and links the reminders to order details.
+
+Order creation, legacy transfer and rescheduling validate exact minutes under the existing organization lock. The payment star uses verified CSV snapshots. Production accounting integration and live receivables remain pending.
+
+Pump confirmation uses red and green row colors in calendar cards.
+
+A-02 payment punctuality uses the validated local snapshot once an accounting export is available. Longer-term financial reporting remains dependent on F-11.
+
+The day and week dispatch cards now show the short concrete class, fraction, volume, delivery phone, and saved order total. External pump confirmation stays visible on the card.
+
+The monthly PDF portion of X-01 has a local converter, reconciliation, plant-scoped import and production screen. Detailed delivery exports, catalog mapping and operational posting remain later work.
+
+Local ZEMAN file discovery identified monthly report layouts. The first X-01 prototype can use synthetic PDFs for a read-only preview with duplicate checks and reconciliation of reported totals. Use detailed batch or delivery exports to evaluate order-level matching.
+
+The ZEMAN monthly chart and recipe preview can show net CZK estimates for the three exact material matches in the verified public Defbeton catalog. The price lookup is scoped to the organization and uses existing catalog permissions.
+
+The local Windows installation has a verified daily encrypted backup and an isolated restore command. Off-device storage and portable recovery remain part of the production recovery gate S-02. See [testing evidence](TESTING.md).
+
+The order calendar and Transport update together after in-session order, confirmation and trip changes. The dispatcher trial remains the next operational acceptance gate. See [testing evidence](TESTING.md).
+
+An isolated PostgreSQL dump and restore rehearsal passed with synthetic order, pump, price and audit data. Production backup scheduling, storage and recovery procedures remain part of S-02.
+
+The ERP has a dark theme switch in the top toolbar and at sign-in. See [testing evidence](TESTING.md).
+
 The ERP week and day calendars show hourly rows from 06:00 through 18:00. Order cards show their exact delivery time and grow only in their own column. Later entries extend the relevant column. See [testing evidence](TESTING.md).
 
 The ERP planner adds schedule-only quick moves and a review before committing a dragged order. External pump confirmation is explicit and versioned, with a separate delivery note and automatic return to pending when the supplier booking details change. See [testing evidence](TESTING.md).
@@ -28,7 +62,7 @@ No deadlines or percentage invented. Status: IMPLEMENTED = code exists; VERIFIED
 | C-02 | PLANNED | E-shop request, dispatcher review/quote, confirmation and booking; test duplicate requests and rejection | C-01, F-10 |
 | A-01 | PLANNED | Dashboard planned/actual progress, stock/capacity, margin/coverage, operational graphs; reconcile to authoritative records | I-03, O-02 |
 | A-02 | PLANNED | Customer and dispatcher ratings, history, admin notes, transparent review/correction and privacy safeguards; no automatic sanctions | A-01, approved metric policy |
-| X-01 | PLANNED | ZEMAN/FLOWii discovery and read-only import adapters; authorized schemas, staging, dedup and reconciliation; monthly aggregates not delivery evidence; optional ARES/bank/email adapters | V-4K, approved access; posting after I-02 |
+| X-01 | MONTHLY ANALYTICS LOCAL; other adapters planned | ZEMAN/FLOWii discovery and read-only import adapters; authorized schemas, staging, dedup and reconciliation; monthly aggregates not delivery evidence; optional ARES/bank/email adapters | V-4K, approved access; posting after I-02 |
 | S-01 | PLANNED | Password recovery/email, privileged MFA policy, session and audit retention/export, least-privilege DB, security review, privacy controls | V-4K |
 | S-02 | PLANNED | Browser E2E, concurrency/load, backup/restore drills, staging deployment and operational runbook; no public dev server | O-02, S-01, applicable modules |
 | P-01 | PLANNED | Owner-authorized private pilot with accepted scope, training, data migration and verified rollback; no auto-deploy | S-02, sign-offs for enabled modules |

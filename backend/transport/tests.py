@@ -32,10 +32,10 @@ class TransportTests(TestCase):
         values={"customer_id":str(customer.pk),"lines":[{"product_id":str(product.pk),"quantity":"16"}],"mode":"default"}
         preview=process(cls.owner,cls.org,values)
         cls.orders=[]
-        for plant in [cls.a,cls.a,cls.b]:
+        for plant,minute in ((cls.a,0),(cls.a,1),(cls.b,0)):
             calc=process(cls.owner,cls.org,{**values,"action":"save","fingerprint":preview["fingerprint"],"request_id":str(uuid4())})
             order=create_order(cls.owner,cls.org,{"calculation_id":calc["id"],"plant_id":str(plant.pk),
-                "scheduled_local":"2027-01-05T08:00","address":"Synthetic address"})
+                "scheduled_local":f"2027-01-05T08:{minute:02d}","address":"Synthetic address"})
             cls.orders.append(change_order(cls.owner,cls.org,order.pk,{"version":1,"status":"planned","reason":"Test plan"}))
         cls.resources={}
         for code,kind in [("M1","mixer"),("M2","mixer"),("D1","driver"),("D2","driver"),("P1","pump"),("P2","pump")]:
@@ -692,7 +692,7 @@ class TransportTests(TestCase):
         preview=process(self.owner,self.org,data)
         calc=process(self.owner,self.org,{**data,"action":"save","fingerprint":preview["fingerprint"],"request_id":str(uuid4())})
         order=create_order(self.owner,self.org,{"calculation_id":calc["id"],"plant_id":str(self.a.pk),
-            "scheduled_local":"2027-01-05T08:00","address":"Synthetic private grade address"})
+            "scheduled_local":"2027-01-05T08:02","address":"Synthetic private grade address"})
         order=change_order(self.owner,self.org,order.pk,{"version":1,"status":"planned","reason":"Synthetic plan"})
         trip=self.book({**self.payload(qty="8"),"order_id":str(order.pk),"order_version":order.version,"product_id":str(other.pk)})
         Trip.objects.filter(pk=trip["id"]).update(planned_product=None)
@@ -755,7 +755,7 @@ class TransportTests(TestCase):
         preview=process(self.owner,self.org,data)
         calc=process(self.owner,self.org,{**data,"action":"save","fingerprint":preview["fingerprint"],"request_id":str(uuid4())})
         order=create_order(self.owner,self.org,{"calculation_id":calc["id"],"plant_id":str(self.a.pk),
-            "scheduled_local":"2027-01-05T08:00","address":"Synthetic address"})
+            "scheduled_local":"2027-01-05T08:02","address":"Synthetic address"})
         order=change_order(self.owner,self.org,order.pk,{"version":1,"status":"planned","reason":"Synthetic plan"})
         base={**self.payload(qty="6"),"order_id":str(order.pk),"order_version":order.version}
         for delta in ({},{"product_id":str(uuid4())},{"product_id":first,"quantity_m3":"7"},{"product_id":first,"order_version":999}):
@@ -835,7 +835,7 @@ class GradeAllocationTransactionTests(TransactionTestCase):
         preview=process(self.owner,self.org,data)
         calc=process(self.owner,self.org,{**data,"action":"save","fingerprint":preview["fingerprint"],"request_id":str(uuid4())})
         order=create_order(self.owner,self.org,{"calculation_id":calc["id"],"plant_id":str(self.a.pk),
-            "scheduled_local":"2027-01-05T08:00","address":"Synthetic race address"})
+            "scheduled_local":"2027-01-05T08:02","address":"Synthetic race address"})
         self.order=change_order(self.owner,self.org,order.pk,{"version":1,"status":"planned","reason":"Synthetic race plan"})
         self.first=first
 

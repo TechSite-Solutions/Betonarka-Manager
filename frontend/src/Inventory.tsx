@@ -15,7 +15,7 @@ const kinds:Record<string,string>={silo:"Silo",tank:"Nádrž",yard:"Venkovní pl
 const movementKinds:Record<string,string>={count:"Inventura",receipt:"Příjem",issue:"Výdej",reversal:"Storno pohybu"};
 const unit=(u:string)=>u==="m3"?"m³":u==="prms"?"PRMS":u;
 const fmt=(n:string|null,u:string)=>n===null?"Neznámé":Number(n).toLocaleString("cs-CZ",{maximumFractionDigits:3})+" "+unit(u);
-function PlantInventory({organization,plant,permissions,request}:{organization:string;plant:Plant;permissions:string[];request:Request}){
+function PlantInventory({organization,plant,permissions,isCurrent,request}:{organization:string;plant:Plant;permissions:string[];isCurrent:boolean;request:Request}){
   const base="/api/v1/organizations/"+organization+"/inventory/"+plant.id+"/";
   const manage=permissions.includes("inventory.manage");
   const move=permissions.includes("inventory.move");
@@ -40,15 +40,17 @@ function PlantInventory({organization,plant,permissions,request}:{organization:s
   const [storage,setStorage]=useState({code:"",name:"",kind:"warehouse",capacity:""});
   const [draft,setDraft]=useState<{kind:string;quantity:string;reason:string;reverses?:string;sequence:number;request_id:string}|null>(null);
   useEffect(()=>{
+    if(!isCurrent)return;
     let stop=false;setRecords(null);
     request<Page>(base+"overview/?"+new URLSearchParams({page:String(page),q:filter})).then(v=>{if(!stop)setRecords(v);}).catch(e=>{if(!stop)setError(e instanceof Error?e.message:"Zásoby nelze načíst.");});
     return()=>{stop=true;};
-  },[base,page,filter,revision]);
+  },[base,page,filter,revision,isCurrent]);
   useEffect(()=>{
+    if(!isCurrent)return;
     let stop=false;setLedger(null);
     if(selected)request<Ledger>(base+"storages/"+selected+"/movements/?page="+historyPage).then(v=>{if(!stop)setLedger(v);}).catch(e=>{if(!stop)setError(e instanceof Error?e.message:"Pohyby nelze načíst.");});
     return()=>{stop=true;};
-  },[base,selected,historyPage,revision]);
+  },[base,selected,historyPage,revision,isCurrent]);
   useEffect(()=>{
     let stop=false;setProducts(null);
     if(creating&&manage)request<{products:Product[];has_next:boolean}>(base+"products/?"+new URLSearchParams({q:query,page:String(productPage)})).then(v=>{if(!stop)setProducts(v);}).catch(e=>{if(!stop)setError(e instanceof Error?e.message:"Produkty nelze načíst.");});
@@ -108,8 +110,8 @@ function PlantInventory({organization,plant,permissions,request}:{organization:s
     {permissions.includes("inventory.purchase.view")&&<Purchases base={base} permissions={permissions} request={request} onChanged={()=>{setDraft(null);setRevision(n=>n+1);}}/>}
   </section>;
 }
-export function Inventory({organization,plants,permissions,request}:{organization:string;plants:Plant[];permissions:string[];request:Request}){
+export function Inventory({organization,plants,permissions,isCurrent,request}:{organization:string;plants:Plant[];permissions:string[];isCurrent:boolean;request:Request}){
   const [id,setId]=useState(plants[0]?.id??"");
   const plant=plants.find(p=>p.id===id)??plants[0];
-  return <section className="crm"><h2>Skladové hospodářství</h2><p>Jeden společný sklad pro každou betonárnu.</p>{plant?<>{plants.length>1&&<label>Betonárna<select value={plant.id} onChange={e=>setId(e.target.value)}>{plants.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}<PlantInventory key={organization+plant.id} organization={organization} plant={plant} permissions={permissions} request={request}/></>:<p>Nemáte dostupnou betonárnu.</p>}</section>;
+  return <section className="crm"><h2>Skladové hospodářství</h2><p>Jeden společný sklad pro každou betonárnu.</p>{plant?<>{plants.length>1&&<label>Betonárna<select value={plant.id} onChange={e=>setId(e.target.value)}>{plants.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}<PlantInventory key={organization+plant.id} organization={organization} plant={plant} permissions={permissions} isCurrent={isCurrent} request={request}/></>:<p>Nemáte dostupnou betonárnu.</p>}</section>;
 }

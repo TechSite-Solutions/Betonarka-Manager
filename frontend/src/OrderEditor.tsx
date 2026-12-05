@@ -12,7 +12,7 @@ export type EditableOrder={
 };
 const currentFields=(delivery:Snapshot):DispatchFieldsValue=>({
   fraction:delivery.fraction??"",pump_type:delivery.pump_type??"none",
-  pump_length:delivery.pump_length??null,pump_notes:delivery.pump_notes??"",notes:delivery.notes??"",
+  pump_length:delivery.pump_length??null,pump_notes:delivery.pump_notes??"",notes:delivery.notes??"",winter_mix:delivery.winter_mix??false,
 });
 const shifts=[[-1440,"−1 den"],[1440,"+1 den"],[-60,"−1 hod."],[60,"+1 hod."],[-30,"−30 min"],[30,"+30 min"]] as const;
 
@@ -66,7 +66,7 @@ export function OrderEditor<T extends EditableOrder>({url,order,canEditDelivery,
     !!contactId&&(contactId!==order.delivery.contact_id||contactChanged);
   const original=currentFields(order.delivery);
   const fieldsChanged=fields.fraction!==original.fraction||fields.pump_type!==original.pump_type||
-    fields.pump_length!==original.pump_length||fields.pump_notes.trim()!==original.pump_notes||fields.notes.trim()!==original.notes;
+    fields.pump_length!==original.pump_length||fields.pump_notes.trim()!==original.pump_notes||fields.notes.trim()!==original.notes||fields.winter_mix!==original.winter_mix;
   const deliveryChanged=!!options?.eligible&&(newSite||newContact||addressChanged||contactChanged||fieldsChanged);
   const changed=scheduleChanged||statusChanged||deliveryChanged;
   const pumpNeedsReconfirmation=order.pump_confirmation==="confirmed"&&fields.pump_type!=="none"&&

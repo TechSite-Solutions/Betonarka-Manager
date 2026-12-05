@@ -92,3 +92,18 @@ class MFADevice(models.Model):
     last_step = models.BigIntegerField(default=-1)
     recovery_digests = models.JSONField(default=list)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class UserAction(models.Model):
+    """Append-only HTTP outcome metadata. Request bodies and secrets do not belong here."""
+
+    organization = models.ForeignKey(Organization, null=True, on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
+    method = models.CharField(max_length=8)
+    route = models.CharField(max_length=180)
+    status = models.PositiveSmallIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]
+        indexes = [models.Index(fields=["organization", "actor", "-id"], name="core_user_action_history")]

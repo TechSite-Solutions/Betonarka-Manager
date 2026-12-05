@@ -7,6 +7,8 @@ type Module = { key: string; enabled: boolean; requires: string[] };
 type Event = { id: number; actor: string; action: string; object_type: string; object_id: string; before: object; after: object; reason: string; created_at: string };
 type Audit = { events: Event[]; page: number; has_next: boolean };
 type Request = <T>(url: string, data?: object) => Promise<T>;
+type ActionRow = {method:string;route:string;status:number;at:string};
+type ActionLog = {requests:(ActionRow & {actor:string})[];page:number;has_next:boolean};
 export const permissionLabels: Record<string,string> = {"plants.manage":"Správa betonáren","members.manage":"Správa členů","modules.manage":"Správa modulů","audit.view":"Zobrazení auditu","crm.view":"Čtení zákazníků","crm.write":"Úprava zákazníků","crm.notes":"Interní poznámky zákazníků","crm.terms.view":"Čtení obchodních podmínek","crm.terms.write":"Úprava obchodních podmínek","catalog.view":"Čtení produktů","catalog.write":"Správa produktů","pricing.view":"Čtení cen","pricing.write":"Úprava cen","pricing.calculate":"Kalkulace objednávek","pricing.override":"Ruční úprava kalkulace","orders.view":"Čtení objednávek","orders.write":"Úprava objednávek","orders.plan":"Interní plánování objednávek","orders.legacy_import":"Převod ověřených starých objednávek do konceptu","orders.legacy_sources.manage":"Registrace zdrojů starého plánovače","orders.delivery.write":"Úprava údajů dodání objednávky","orders.planner_notes.view":"Čtení poznámek a úkolů plánu","orders.planner_notes.write":"Evidence a úpravy poznámek a úkolů","transport.view":"Čtení dopravy","transport.manage":"Správa techniky a řidičů","transport.plan":"Rezervace dopravy","transport.execute":"Evidence skutečných jízd","orders.confirm":"Potvrzení objednávky","inventory.view":"Čtení skladu","inventory.manage":"Správa skladů","inventory.move":"Příjem a výdej","inventory.adjust":"Inventura a storno pohybů","production.view":"Čtení receptur","production.manage":"Správa receptur","production.plan":"Plán potřeby materiálu","production.record":"Evidence skutečné výroby","inventory.purchase.view":"Čtení dodavatelů a nákupních cen","inventory.purchase.manage":"Správa dodavatelů a nákupních příjmů","inventory.purchase.correct":"Evidence podkladů oprav nákupů","production.cost.view":"Kalkulace výrobních nákladů","inventory.valuation.view":"Čtení ocenění zásob","inventory.valuation.manage":"Doložené ocenění zásob","production.actual_cost.view":"Skutečné materiálové náklady výroby","production.direct_cost.view":"Čtení doložených přímých nákladů","production.direct_cost.record":"Evidence doložených přímých nákladů","production.shared_cost.view":"Čtení společných nákladů","production.shared_cost.record":"Evidence společných nákladů","production.correct":"Storno chybně evidované výroby","production.close":"Částečné uzavření výrobního úkolu","production.waste.record":"Evidence změřeného odpadu betonu","transport.return.record":"Evidence změřeného návratu betonu","production.raw_waste.record":"Evidence změřených ztrát surovin"};
 const roles: Record<string,string> = {owner:"Majitel",deputy:"Zástupce",staff:"Zaměstnanec"};
 const modules: Record<string,string> = {crm:"Zákazníci",catalog:"Produkty",pricing:"Ceníky",orders:"Objednávky",dispatch:"Dispečink",transport:"Doprava",production:"Výroba",inventory:"Sklad",invoicing:"Fakturace",payments:"Platby",documents:"Dokumenty",shop:"E-shop",analytics:"Analytika",integrations:"Integrace",employees:"Zaměstnanci"};
@@ -16,11 +18,149 @@ function Permissions({value,onChange,allPlants=true}:{value:string[],onChange:(v
 function PlantScope({plants,all,ids,allowAll,onChange}:{plants:Plant[],all:boolean,ids:string[],allowAll:boolean,onChange:(all:boolean,ids:string[])=>void}) {
   return <fieldset><legend>Přístup k betonárnám</legend>{allowAll&&<label><input type="checkbox" checked={all} onChange={e=>onChange(e.target.checked,[])}/> Všechny betonárny</label>}{!all&&plants.map(p=><label key={p.id} style={{display:"block"}}><input type="checkbox" checked={ids.includes(p.id)} onChange={e=>onChange(false,e.target.checked?[...ids,p.id]:ids.filter(x=>x!==p.id))}/>{p.name}</label>)}{!all&&!ids.length&&<p>Bez přístupu k betonárnám.</p>}</fieldset>;
 }
+type MemberProfileData = {
+  username:string; name:string; email:string; role:string; active:boolean; organization:string;
+  all_plants:boolean; plants:string[]; permissions:string[];
+  history:null|{page:number;has_next:boolean;changes:{action:string;actor:string;at:string}[];
+    requests:ActionRow[]};
+};
+
+const profileDate = new Intl.DateTimeFormat("cs-CZ",{dateStyle:"short",timeStyle:"short",timeZone:"Europe/Prague"});
+const changeLabels:Record<string,string> = {
+  "order.created":"Vytvoření objednávky", "order.changed":"Změna objednávky",
+  "order.delivery_changed":"Změna dodání", "order.confirmed":"Potvrzení objednávky",
+  "customer.created":"Nový zákazník", "customer.changed":"Změna zákazníka",
+  "membership.created":"Nový člen", "membership.changed":"Změna oprávnění člena",
+  "membership.plant_scope_changed":"Změna přístupu k betonárnám", "plant.created":"Přidání betonárny",
+  "module.changed":"Změna modulu", "inventory.movement_recorded":"Skladový pohyb",
+  "production.batch_recorded":"Zápis výrobní dávky", "production.job_reserved":"Rezervace výroby",
+  "price.revised":"Změna ceny", "product.created":"Nový produkt", "product.changed":"Změna produktu",
+};
+const domainLabels:Record<string,string> = {
+  orders:"Objednávky", order:"Objednávky", customers:"Zákazníci", customer:"Zákazníci", members:"Členové",
+  transport:"Doprava", production:"Výroba", inventory:"Sklad", products:"Produkty", product:"Produkty",
+  dispatch:"Dispečink", calculations:"Kalkulace", audit:"Audit", actions:"Audit", account:"Účet", modules:"Moduly",
+  plants:"Betonárny", invitations:"Pozvánky",
+};
+
+function requestLabel(route:string) {
+  if(route.endsWith("/login/"))return "Přihlášení";
+  if(route.endsWith("/logout/"))return "Odhlášení";
+  const parts=route.split("/");
+  return domainLabels[parts[2]==="organizations"?parts[4]:parts[2]] ?? "Správa systému";
+}
+
+function actionOutcome(row:ActionRow) {
+  if(row.status===401 || row.status===403) return "Přístup zamítnut";
+  if(row.status>=400) return "Neúspěšný pokus";
+  return row.method==="GET" ? "Zobrazeno" : "Provedeno";
+}
+
+function OrganizationActions({base,request}:{base:string;request:Request}) {
+  const [actor,setActor]=useState("");
+  const [failed,setFailed]=useState(false);
+  const [page,setPage]=useState(1);
+  const [log,setLog]=useState<ActionLog|null>(null);
+  const [error,setError]=useState("");
+  const [revision,setRevision]=useState(0);
+  useEffect(()=>{
+    let current=true;
+    const params=new URLSearchParams({actor,failed:failed?"1":"0",page:String(page)});
+    setError("");
+    request<ActionLog>(base+"actions/?"+params).then(result=>{
+      if(current)setLog(result);
+    }).catch(e=>{if(current)setError(e instanceof Error?e.message:"Historii nelze načíst.");});
+    return()=>{current=false;};
+  },[base,actor,failed,page,request,revision]);
+  return <div>
+    <div className="erp-field-row">
+      <label>Uživatel<input value={actor} onChange={e=>{setActor(e.target.value);setPage(1);}}/></label>
+      <label><input type="checkbox" checked={failed} onChange={e=>{setFailed(e.target.checked);setPage(1);}}/> Pouze neúspěšné</label>
+      <button type="button" onClick={()=>setRevision(n=>n+1)}>Obnovit</button>
+    </div>
+    {error&&<p role="alert">{error}</p>}
+    {!log&&!error&&<p role="status">Načítání historie…</p>}
+    {log&&<>
+      {log.requests.length>0?<div className="erp-table-scroll"><table>
+        <thead><tr><th>Čas</th><th>Uživatel</th><th>Oblast</th><th>Výsledek</th></tr></thead>
+        <tbody>{log.requests.map((row,index)=><tr key={index}>
+          <td>{profileDate.format(new Date(row.at))}</td><td>{row.actor}</td>
+          <td>{requestLabel(row.route)}</td><td>{actionOutcome(row)}</td>
+        </tr>)}</tbody>
+      </table></div>:<p>Žádné požadavky.</p>}
+      <div className="crm-pages">
+        <button type="button" disabled={page<=1||page!==log.page} onClick={()=>setPage(n=>n-1)}>Předchozí</button>
+        <span>{log.page}</span>
+        <button type="button" disabled={!log.has_next||page!==log.page} onClick={()=>setPage(n=>n+1)}>Další</button>
+      </div>
+    </>}
+  </div>;
+}
+
+function MemberProfile({base,memberId,request}:{base:string;memberId:string;request:Request}) {
+  const [page,setPage]=useState(1);
+  const [data,setData]=useState<MemberProfileData|null>(null);
+  const [error,setError]=useState("");
+  useEffect(()=>{
+    let current=true;
+    setError("");
+    request<MemberProfileData>(base+"members/"+memberId+"/profile/?page="+page)
+      .then(result=>{if(current)setData(result);})
+      .catch(e=>{if(current)setError(e instanceof Error?e.message:"Profil nelze načíst.");});
+    return()=>{current=false;};
+  },[base,memberId,page,request]);
+
+  return <section className="erp-settings-card erp-member-profile">
+    <a className="erp-text-link" href="#sprava">← Zpět na zaměstnance</a>
+    {error&&<p role="alert" className="erp-alert">{error}</p>}
+    {!data&&!error&&<p role="status">Načítání profilu…</p>}
+    {data&&<>
+      <h2>{data.name || data.username}</h2>
+      <dl>
+        <dt>Účet</dt><dd>{data.username}</dd>
+        {data.email&&<><dt>E-mail</dt><dd>{data.email}</dd></>}
+        <dt>Organizace</dt><dd>{data.organization}</dd>
+        <dt>Role</dt><dd>{roles[data.role]}</dd>
+        <dt>Stav</dt><dd>{data.active?"Aktivní":"Blokovaný"}</dd>
+        <dt>Betonárny</dt><dd>{!data.active?"Bez přístupu":data.plants.join(", ")||(data.all_plants?"Všechny betonárny":"Bez přístupu")}</dd>
+      </dl>
+      <details open><summary>Oprávnění ({data.permissions.length})</summary>
+        <ul className="erp-permissions-list">{data.permissions.map(permission=><li key={permission}>{permissionLabels[permission]??permission}</li>)}</ul>
+      </details>
+      {data.history&&<>
+        <details open><summary>Historie změn v organizaci</summary>
+          {data.history.changes.length?<ul>{data.history.changes.map((event,index)=><li key={index}>
+            {profileDate.format(new Date(event.at))} · {event.actor} · {changeLabels[event.action]??domainLabels[event.action.split(".")[0]]??"Změna v organizaci"}
+          </li>)}</ul>:<p>Žádné změny.</p>}
+        </details>
+        <details><summary>Historie požadavků</summary>
+          {data.history.requests.length?<ul>{data.history.requests.map((row,index)=><li key={index}>
+            {profileDate.format(new Date(row.at))} · {requestLabel(row.route)} · {actionOutcome(row)}
+          </li>)}</ul>:<p>Žádné požadavky.</p>}
+        </details>
+        <div className="crm-pages">
+          <button type="button" disabled={page<=1||page!==data.history.page} onClick={()=>setPage(n=>n-1)}>Předchozí</button>
+          <span>{data.history.page}</span>
+          <button type="button" disabled={!data.history.has_next||page!==data.history.page} onClick={()=>setPage(n=>n+1)}>Další</button>
+        </div>
+      </>}
+    </>}
+  </section>;
+}
+
+const currentProfileId=()=>/^#sprava\/clen-([1-9]\d*)$/.exec(window.location.hash)?.[1];
 export function Administration({id,allowed,owner,plants,request,onChanged}:{id:string,allowed:string[],owner:boolean,plants:Plant[],request:Request,onChanged:()=>void}) {
   const base="/api/v1/organizations/"+id+"/";
   const [members,setMembers]=useState<Member[]>([]);
+  const [profileId,setProfileId]=useState(currentProfileId);
+  useEffect(()=>{
+    const refresh=()=>setProfileId(currentProfileId());
+    window.addEventListener("hashchange",refresh);
+    return()=>window.removeEventListener("hashchange",refresh);
+  },[]);
   const [moduleStates,setModuleStates]=useState<Module[]>([]);
   const [audit,setAudit]=useState<Audit|null>(null);
+  const [showActions,setShowActions]=useState(false);
   const [actor,setActor]=useState("");
   const [action,setAction]=useState("");
   const [page,setPage]=useState(1);
@@ -65,6 +205,9 @@ export function Administration({id,allowed,owner,plants,request,onChanged}:{id:s
     } catch(e){setError(e instanceof Error?e.message:"Pozvánku nelze vytvořit.");}
     finally{setBusy(false);}
   }
+  if(profileId&&can("members.manage")) return <section className="erp-admin">
+    <MemberProfile key={profileId} base={base} memberId={profileId} request={request}/>
+  </section>;
   return <section className="erp-admin">
     <h2>Správa systému</h2>
     {error&&<p className="erp-alert" role="alert">{error}</p>}
@@ -94,7 +237,7 @@ export function Administration({id,allowed,owner,plants,request,onChanged}:{id:s
     </section>}
     {can("members.manage")&&<section className="erp-settings-card">
       <h3>Zaměstnanci</h3>
-      <div className="erp-table-scroll"><table><thead><tr><th>Účet</th><th>Role</th><th>Stav</th><th>Betonárny</th><th>Akce</th></tr></thead><tbody>{members.map(m=><tr key={m.id}><td>{m.username}</td><td>{roles[m.role]}</td><td>{m.active?"Aktivní":"Blokovaný"}</td><td>{m.all_plants?"Všechny":m.plant_ids.map(id=>plants.find(p=>p.id===id)?.name??id).join(", ")||"Žádné"}</td><td>{owner&&m.role!=="owner"&&<><button disabled={busy} onClick={()=>{setEdit({...m});setReason("");setScope(null);}}>Upravit</button> <button disabled={busy} onClick={()=>{setScope({...m});setScopeReason("");setEdit(null);}}>Betonárny</button></>}</td></tr>)}</tbody></table></div>
+      <div className="erp-table-scroll"><table><thead><tr><th>Účet</th><th>Role</th><th>Stav</th><th>Betonárny</th><th>Akce</th></tr></thead><tbody>{members.map(m=><tr key={m.id}><td><a className="erp-text-link" href={"#sprava/clen-"+m.id}>{m.username}</a></td><td>{roles[m.role]}</td><td>{m.active?"Aktivní":"Blokovaný"}</td><td>{m.all_plants?"Všechny":m.plant_ids.map(id=>plants.find(p=>p.id===id)?.name??id).join(", ")||"Žádné"}</td><td>{owner&&m.role!=="owner"&&<><button disabled={busy} onClick={()=>{setEdit({...m});setReason("");setScope(null);}}>Upravit</button> <button disabled={busy} onClick={()=>{setScope({...m});setScopeReason("");setEdit(null);}}>Betonárny</button></>}</td></tr>)}</tbody></table></div>
       {edit&&<form className="erp-settings-form" onSubmit={e=>{e.preventDefault();void mutate("members/"+edit.id+"/",{active:edit.active,role:edit.role,permissions:edit.permissions,reason},()=>{setEdit(null);setReason("");});}}>
         <h4>Upravit: {edit.username}</h4>
         <label>Role <select value={edit.role} onChange={e=>setEdit({...edit,role:e.target.value})}><option value="staff">Zaměstnanec</option><option value="deputy">Zástupce</option></select></label>
@@ -122,6 +265,10 @@ export function Administration({id,allowed,owner,plants,request,onChanged}:{id:s
       {token&&<div role="status"><p>Jednorázový kód (platnost 24 hodin). Předejte jej osobně ověřenému zaměstnanci. Znovu se nezobrazí.</p><input readOnly value={token} aria-label="Kód pozvánky" style={{width:"100%"}}/><button onClick={()=>setToken("")}>Skrýt kód</button></div>}
       {invitations.length > 0 && <h4>Pozvánky</h4>}{invitations.map(i=><div key={i.id}>{i.username} · {roles[i.role]} · {i.consumed?"Přijata":i.revoked?"Zrušena":new Date(i.expires_at).getTime()<=Date.now()?"Vypršela":"Čeká na přijetí"} {(!i.consumed&&!i.revoked)&&<button disabled={busy} onClick={()=>void mutate("invitations/"+i.id+"/revoke/",{})}>Zrušit</button>}</div>)}
     </section>}
+    {can("audit.view")&&<section className="erp-settings-card"><details onToggle={e=>setShowActions(e.currentTarget.open)}>
+      <summary>Historie požadavků</summary>
+      {showActions&&<OrganizationActions key={base} base={base} request={request}/>}
+    </details></section>}
     {can("audit.view")&&<section className="erp-settings-card"><h3>Historie změn</h3><div className="erp-field-row">
       <label>Uživatel <input value={actor} onChange={e=>{setActor(e.target.value);setPage(1);}}/></label>{" "}
       <label>Typ operace <input value={action} onChange={e=>{setAction(e.target.value);setPage(1);}} placeholder="membership.changed"/></label></div>

@@ -1,0 +1,120 @@
+.zeman-history {
+  margin-block: 1rem;
+}
+
+.zeman-header {
+  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem 1rem;
+  justify-content: space-between;
+}
+
+.zeman-header h3 {
+  margin-bottom: 0;
+}
+
+.zeman-layout {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.zeman-section label select {
+  max-width: 100%;
+}
+
+.zeman-section input[type="number"] {
+  max-width: 12rem;
+}
+
+.zeman-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+  font-size: .85rem;
+}
+
+.zeman-legend span:nth-child(-n+2)::before {
+  background: #368473;
+  border-radius: 2px;
+  content: "";
+  display: inline-block;
+  height: .75em;
+  margin-right: .4em;
+  width: .75em;
+}
+
+.zeman-legend span:nth-child(2)::before,
+.zeman-bar.zeman-bar-1 {
+  background: #9c7a46;
+}
+
+.zeman-scroll {
+  overflow-x: auto;
+  padding-bottom: .4rem;
+}
+
+.zeman-chart {
+  display: flex;
+  gap: .2rem;
+}
+
+.zeman-point {
+  flex: 1 0 2.85rem;
+  font-size: .72rem;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.zeman-plot {
+  height: 8rem;
+  margin-bottom: .35rem;
+  position: relative;
+}
+
+.zeman-bar {
+  background: #368473;
+  border-radius: 2px;
+  position: absolute;
+  width: 31%;
+}
+
+.zeman-bar-0 { left: 16%; }
+.zeman-bar-1 { left: 52%; }
+
+.zeman-baseline {
+  border-top: 1px solid currentColor;
+  opacity: .35;
+  position: absolute;
+  width: 100%;
+}
+
+.zeman-no-data {
+  inset: auto 0 .4rem;
+  position: absolute;
+}
+
+.zeman-values {
+  margin-top: .75rem;
+}
+
+.zeman-values summary {
+  cursor: pointer;
+}
+
+@media (max-width: 950px) {
+  .zeman-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.zeman-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+}
+
+.zeman-price-note {
+  font-size: .85rem;
+}

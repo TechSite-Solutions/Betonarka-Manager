@@ -1,5 +1,41 @@
 # Development change history
 
+## Dispatcher shift rehearsal
+
+- Refresh production and warehouse data when their sections open.
+- Exercise the complete synthetic shift and authorized audit in separate Chromium sessions.
+- Trigger ERP validation on pushes to the dispatch feature branch.
+
+## Local demo, workspace and administration
+
+- Extended the local synthetic organization with sales and production workflows, including training examples for stock, trips, cost evidence and monthly ZEMAN analytics.
+- Added unread counters to the workspace navigation and a direct route to each employee's profile.
+- Added an append-only request outcome history for recognized writes, session actions and selected sensitive views. The request history and the audit section inside each staff profile require audit permission.
+
+Added organization-aware links and retained the selected organization when reloading the ERP.
+
+Added automatic in-calendar reminders for due, unstarted deliveries and seeded a separate, local synthetic training scenario.
+
+Moved the payment star beside the delivery phone, added verified receivables snapshots and removed the separate controls row above occupied minutes. Blocked concurrent orders at the same plant and minute.
+
+Simplified the pump line in calendar cards to a full-row red or green status.
+
+Moved the delivery phone to the card heading, added concrete consistency and specialization, color-coded pump status, and added winter, warning and manual rating badges.
+
+Simplified the dispatch order card and added the delivery phone and saved net price.
+
+Added local ZEMAN monthly report reconciliation, a plant-scoped historical recipe calculator, and an actual-versus-recipe consumption chart.
+
+Added CZK estimates to the ZEMAN monthly chart and historical recipe materials using verified public Defbeton catalog prices.
+
+Excluded local exports in `data/` from Git and recorded the ZEMAN monthly PDF layouts for read-only discovery.
+
+Added a Windows-scheduled encrypted PostgreSQL backup to a separate physical disk and an isolated restore check.
+
+Linked calendar and Transport refreshes so planned orders, supplier pump confirmations and completed trips appear across both views after a save.
+
+Added a dark-mode switch in the ERP toolbar and sign-in page, with a browser preference and a shared palette for forms, cards and status indicators.
+
 2026-12-03 — Returned to hourly calendar rows through 18:00. Order cards display exact times and expand only their own day column. Later times are appended for the relevant day.
 
 2026-12-03 — Added half-hour rows through 18:00, on-card delivery times and expanding rows for overlapping orders. Later orders and tasks add rows at their saved times.

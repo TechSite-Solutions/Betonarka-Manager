@@ -14,7 +14,7 @@ from catalog.models import Product,Calculation
 from crm.models import Customer
 from crm.services import text_field
 from .models import LegacyDraftOrigin,LegacySource,Order
-from .services import authorize,rows,schedule,delivery_snapshot,create_order,get_order
+from .services import authorize,rows,schedule,delivery_snapshot,create_order,get_order,require_free_order_time
 
 BASE={"action","namespace","source_key","plant_id","customer_id","product_id","quantity","scheduled_local","address","reason","confirm_concrete_only"}
 
@@ -72,6 +72,7 @@ def transfer(actor,org,data):
     delivery=delivery_snapshot(customer,{"address":address})
     if rows(actor,org).filter(plant=plant,scheduled_at=when,calculation__customer=customer).exists():
         raise ValidationError("Ve stejném termínu již existuje objednávka tohoto zákazníka. Vyřešte ji ručně; převod není povolen.")
+    require_free_order_time(plant,when)
     price_digest=fingerprint(snapshot)
     reviewed=input_digest+":"+fingerprint({"price":price_digest,"delivery":delivery})
     if action=="preview":

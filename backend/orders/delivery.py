@@ -11,7 +11,7 @@ from .services import DISPATCH_FIELDS, authorize, clear_pump_confirmation, detai
 
 ADDRESS_FIELDS=("site_id","site_name","address")
 CONTACT_FIELDS=("contact_id","contact_name","phone","email")
-AUDITED_DELIVERY_FIELDS={"fraction": None, "pump_type": "none", "pump_length": None}
+AUDITED_DELIVERY_FIELDS={"fraction": None, "pump_type": "none", "pump_length": None, "winter_mix": False}
 
 def access(actor,org,order_id):
     authorize(actor,org,"orders.write")
@@ -118,6 +118,8 @@ def apply_change(actor,org,order,data,reason):
                 fields["pump_notes"]=""
             if fields.get("pump_notes")=="" and "pump_notes" not in current:
                 del fields["pump_notes"]
+            if fields.get("winter_mix") is False and "winter_mix" not in current:
+                del fields["winter_mix"]
             updated.update(fields)
     changed=[key for key in (*ADDRESS_FIELDS,*CONTACT_FIELDS,*DISPATCH_FIELDS) if current.get(key)!=updated.get(key)]
     if not changed:

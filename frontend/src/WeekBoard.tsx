@@ -2,9 +2,12 @@ import {useEffect,useRef,useState,type DragEvent,type ReactNode} from "react";
 import "./dispatch.css";
 import {PlannerNotes, type TaskForSlot, type TimedTask} from "./PlannerNotes";
 import {regularStart, regularEnd, regularSlots, slotFor} from "./plannerSlots";
+import {pumpConfirmationLabels} from "./DispatchFields";
 type Request=<T>(url:string,data?:object)=>Promise<T>;
 type Plant={id:string;name:string;timezone?:string};
-type Entry={pump_confirmation?:"not_required"|"pending"|"confirmed";pump_type?:string|null;pump_length?:number|null;id:string;version:number;status:string;scheduled_local:string;customer_name:string;customer_code:string;items:{name:string;quantity:string;unit:string;category?:string|null}[];concrete_m3:string;unclassified:boolean;confirmed_at:string|null;fulfillment:{status:string;delivered_m3:string;ordered_m3:string|null;underallocated:boolean}};
+type PaymentStatus="on_time"|"late"|"overdue";
+type Entry={pump_confirmation?:"not_required"|"pending"|"confirmed";pump_type?:string|null;pump_length?:number|null;id:string;version:number;status:string;scheduled_local:string;customer_name:string;customer_code:string;phone:string;fraction:string;total:string|null;winter_mix?:boolean;due_unstarted?:boolean;payment_status?:PaymentStatus;payment_as_of?:string;items:{name:string;quantity:string;unit:string;category?:string|null}[];concrete_m3:string;unclassified:boolean;confirmed_at:string|null;fulfillment:{status:string;delivered_m3:string;ordered_m3:string|null;underallocated:boolean}};
+type Reminders={plant_id:string;count:number;orders:{id:string;customer_name:string;scheduled_local:string}[]};
 type Day={date:string;orders?:Entry[];planned_m3:string;draft_m3:string;unclassified:number;order_counts:Record<string,number>};
 type Mode="day"|"week"|"month";
 export type PlannerView="calendar"|"day"|"notes";
@@ -19,6 +22,33 @@ const monday=(day:string)=>shift(day,-((new Date(day+"T12:00:00Z").getUTCDay()+6
 const today=(timezone:string)=>{const p=new Intl.DateTimeFormat("en-CA",{timeZone:timezone,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());return ["year","month","day"].map(k=>p.find(x=>x.type===k)?.value).join("-");};
 const displayDate=(s:string)=>new Date(s+"T12:00:00Z").toLocaleDateString("cs-CZ",{day:"numeric",month:"numeric",timeZone:"UTC"});
 const m3=(s:string|number)=>Number(s).toLocaleString("cs-CZ",{maximumFractionDigits:3})+" m³";
+const cardMoney = new Intl.NumberFormat("cs-CZ", {style: "currency", currency: "CZK", minimumFractionDigits: 0});
+function concreteGrade(name: string) {
+  const match = /\b(L?C)\s*(\d{1,2})\s*\/\s*(\d{1,2})(?![\d/])/i.exec(name);
+  return match ? match[1].toUpperCase() + match[2] + "/" + match[3] : null;
+}
+const consistencyLabel = /\bS[1-5](?:\s*[-–]\s*S[1-5])?\b/i;
+function concreteDetails(name: string, grade: string | null) {
+  const parts = name.split("·").map(part => part.trim());
+  return {
+    consistency: name.match(consistencyLabel)?.[0],
+    label: grade ?? parts[0],
+    specialization: grade ? parts.filter(part => part && !concreteGrade(part) && !consistencyLabel.test(part) &&
+      !/^(?:Dmax\b|X(?:0|[ACDF]\d))/i.test(part)).join(" · ") : "",
+  };
+}
+function OrderBadge({mark, label, tone}: {mark:string; label:string; tone:string}) {
+  return <span className={"dispatch-order-badge badge-" + tone} tabIndex={0} role="img" aria-label={label}>
+    <span aria-hidden="true">{mark}</span>
+    <span className="dispatch-badge-tooltip" aria-hidden="true">{label}</span>
+  </span>;
+}
+const paymentLabels = {
+  on_time: "Uhrazeno včas",
+  late: "Uhrazeno po splatnosti",
+  overdue: "Po splatnosti a neuhrazeno",
+  unknown: "Platební historie není k dispozici",
+};
 const longDay=(value:string,year=false)=>new Date(value+"T12:00:00Z").toLocaleDateString("cs-CZ",
   {day:"numeric",month:"long",year:year?"numeric":undefined,timeZone:"UTC"});
 const monthName=(value:string)=>new Date(value+"T12:00:00Z").toLocaleDateString("cs-CZ",
@@ -39,6 +69,7 @@ export function WeekBoard({organization,plants,permissions,canCreate,request,rev
   const week=monday(anchor);
   const start=mode==="week"?week:mode==="month"?monthStart(anchor):anchor;
   const [data,setData]=useState<Period|null>(null);
+  const [reminders,setReminders]=useState<Reminders|null>(null);
   const [status,setStatus]=useState("active");
   const [pref,setPref]=useState<Preference|null>(null);
   const [prefBusy,setPrefBusy]=useState(true);
@@ -76,6 +107,25 @@ export function WeekBoard({organization,plants,permissions,canCreate,request,rev
       .catch(e=>{if(!cancelled)setError(e instanceof Error?e.message:"Plán nelze načíst.");});
     return()=>{cancelled=true;};
   },[base,plantId,start,mode,revision,reload,prefBusy]);
+  const reminderView=view==="calendar"||view==="day";
+  useEffect(()=>{
+    if(!plantId||prefBusy||!reminderView)return;
+    let cancelled=false;
+    request<Reminders>(base+"dispatch/"+plantId+"/reminders/").then(result=>{
+      if(!cancelled)setReminders(result);
+    }).catch(()=>{if(!cancelled)setReminders(null);});
+    return()=>{cancelled=true;};
+  },[base,plantId,revision,reload,prefBusy,reminderView,request]);
+  useEffect(()=>{
+    if(!reminderView)return;
+    const refresh=()=>{if(document.visibilityState==="visible")setReload(n=>n+1);};
+    const interval=window.setInterval(refresh,30_000);
+    document.addEventListener("visibilitychange",refresh);
+    return()=>{
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange",refresh);
+    };
+  },[reminderView]);
   useEffect(()=>{
     if(!view||prefBusy||previousView.current===view)return;
     const previous=previousView.current;
@@ -111,11 +161,20 @@ export function WeekBoard({organization,plants,permissions,canCreate,request,rev
     setDropTarget("");
   }
 
+  function occupied(when:string, exceptId?:string){
+    return data?.days.find(day=>day.date===when.slice(0,10))?.orders?.some(order=>
+      order.scheduled_local===when&&order.status!=="cancelled"&&order.id!==exceptId,
+    ) ?? false;
+  }
+
   function orderDropZone(day:string,time?:string){
     const target=day+"T"+(time??"");
     return {
       onDragOver(event:DragEvent){
-        if(!draggedOrder.current)return;
+        const order=draggedOrder.current;
+        if(!order)return;
+        const when=day+"T"+(time??order.scheduled_local.slice(11));
+        if(occupied(when,order.id)){setDropTarget("");return;}
         event.preventDefault();
         event.dataTransfer.dropEffect="move";
         setDropTarget(target);
@@ -131,38 +190,79 @@ export function WeekBoard({organization,plants,permissions,canCreate,request,rev
         endOrderDrag();
         if(event.dataTransfer.getData("application/x-betonarka-order")!==order.id||!editable(order))return;
         const when=day+"T"+(time??order.scheduled_local.slice(11));
-        if(when!==order.scheduled_local)onDropOrder(order.id,{when,version:order.version});
+        if(when!==order.scheduled_local&&!occupied(when,order.id))onDropOrder(order.id,{when,version:order.version});
       },
     };
   }
 
-  function card(order: Entry) {
+  function card(order: Entry, slotActions?: ReactNode) {
     const movable=editable(order)&&!busy;
     const tone = order.status === "cancelled" ? "cancelled" : order.status === "draft" ? "draft"
       : order.confirmed_at ? "confirmed" : "planned";
     const statusLabel = fulfillmentLabels[order.fulfillment.status] ?? statuses[order.status];
+    const items = order.items.map(item => {
+      const grade = item.unit === "m3" && (item.category === "concrete" || !item.category) ? concreteGrade(item.name) : null;
+      return {...item, grade, isConcrete: item.unit === "m3" && (item.category === "concrete" || grade !== null)};
+    });
+    const concrete = items.filter(item => item.isConcrete);
+    const cardItems = concrete.length ? concrete : items;
+    const showPump = order.pump_type === "small" || order.pump_type === "large";
+    const price = order.total != null ? cardMoney.format(Number(order.total)) : null;
+    const warnings = order.status === "cancelled" ? [] : [
+      order.due_unstarted ? "Termín dodávky nastal. Výroba ani doprava zatím nezačala." : "",
+      order.status === "draft" ? "Objednávka je rozpracovaná." : "",
+      order.unclassified ? "Objem betonu nelze plně určit." : "",
+      order.fulfillment.underallocated ? "Část objemu ještě nemá rezervovanou dopravu." : "",
+      order.fulfillment.status === "partial" ? "Objednávka je dodána jen částečně." : "",
+    ].filter(Boolean);
+    const pumpStatus = order.pump_confirmation;
+    const showFooter = slotActions || order.winter_mix || warnings.length > 0 || price !== null;
+    const paymentStatus = order.payment_status ?? "unknown";
+    const paymentLabel = paymentLabels[paymentStatus] + (order.payment_as_of ? " · Stav k " + longDay(order.payment_as_of, true) : "");
     return <article className={"dispatch-order " + tone} key={order.id} title={statusLabel}>
       <button className="dispatch-open" type="button" disabled={busy} draggable={movable}
         onDragStart={movable?event=>startOrderDrag(event,order):undefined} onDragEnd={endOrderDrag}
         onClick={() => onOpen(order.id)}>
         <span className="dispatch-order-heading">
-          <time dateTime={order.scheduled_local}>{order.scheduled_local.slice(11)}</time>
-          <strong>{order.customer_name}</strong>
+          <span className="dispatch-order-contact">
+            <time dateTime={order.scheduled_local}>{order.scheduled_local.slice(11)}</time>
+            <strong>{order.customer_name}</strong>
+            {order.phone && <span className="dispatch-order-phone">{order.phone}</span>}
+          </span>
+          <span className={"dispatch-payment-star payment-" + paymentStatus} role="img"
+            aria-label={paymentLabel} title={paymentLabel}>★</span>
         </span>
-        {order.items.map((item,index)=><span className="dispatch-order-item" key={index}>
-          <b>{item.unit==="m3"?m3(item.quantity):item.quantity+" "+item.unit}</b> {item.name}
-        </span>)}
-        {(order.pump_type==="small"||order.pump_type==="large")&&<small
-          className={order.pump_confirmation==="pending"?"pump-state-label":undefined}>
+        {cardItems.map((item,index) => {
+          const concrete = item.isConcrete ? concreteDetails(item.name, item.grade) : null;
+          return <span className="dispatch-order-item" key={index} title={concrete ? item.name : undefined}>
+            {concrete?.consistency && <span>{concrete.consistency}</span>}
+            <b>{concrete?.label ?? item.name}</b>
+            {concrete?.specialization && <span>{concrete.specialization}</span>}
+            {item.isConcrete && order.fraction && <span>{order.fraction}</span>}
+            <span className="dispatch-order-quantity">{item.unit==="m3"?m3(item.quantity):item.quantity+" "+item.unit}</span>
+          </span>;
+        })}
+        {showPump && <small className={"dispatch-order-pump" + (
+          pumpStatus === "pending" || pumpStatus === "confirmed" ? " pump-" + pumpStatus : ""
+        )}>
           {order.pump_type==="small"?"Malé čerpadlo":"Čerpadlo "+(order.pump_length??"36+")+" m"}
-          {order.pump_confirmation==="pending"?" · čeká na potvrzení":""}
+          {(pumpStatus === "pending" || pumpStatus === "confirmed") && <span className="dispatch-order-state">
+            {" · " + pumpConfirmationLabels[pumpStatus]}
+          </span>}
         </small>}
         <small className="dispatch-order-state">{statusLabel}{order.unclassified ? " · Neúplný objem" : ""}</small>
       </button>
+      {showFooter && <div className="dispatch-order-footer">
+        {slotActions}
+        {order.winter_mix && <OrderBadge mark="Z" label="Zimní režim označený v objednávce." tone="winter" />}
+        {warnings.length > 0 && <OrderBadge mark="!" label={warnings.join(" ")} tone="warning" />}
+        {price !== null && <span className="dispatch-order-price"><b>{price}</b> <small>bez DPH</small></span>}
+      </div>}
       {editable(order) && <button type="button" className="dispatch-move" disabled={busy} aria-label="Přesunout" title="Přesunout" onClick={() => onOpen(order.id, true)}>↔</button>}
     </article>;
   }
 
+  const currentReminders=reminderView && reminders?.plant_id===plantId ? reminders : null;
   const currentDay = today(zone);
   const calendar = data?.plant_id === plantId && data.view === mode && data.start === start ? data : null;
   const canWriteOrder = canCreate && write && !!plantId;
@@ -193,17 +293,18 @@ export function WeekBoard({organization,plants,permissions,canCreate,request,rev
   function timeCell(day: Day, time: string, renderTask?: TaskForSlot) {
     const entries = (day.orders ?? []).filter(order => shown(order) && slotFor(order.scheduled_local.slice(11)) === time);
     const tasks=renderTask?.(day.date,time);
-    const contents=[...entries.map(card),...(tasks?.entries??[])];
     const dayTime=day.date+"T"+time;
+    const addOrder=canWriteOrder&&!occupied(dayTime) && <button type="button" className="dispatch-slot-order" disabled={busy}
+      aria-label={"Nová objednávka " + day.date + " " + time} title="Nová objednávka betonu"
+      onClick={() => openNewOrder(day.date,time)}>▣</button>;
+    const controls=(addOrder||tasks?.add) && <span className="dispatch-slot-actions">{addOrder}{tasks?.add}</span>;
+    const contents=[...entries.map((order,index)=>card(order,index===0?controls:undefined)),...(tasks?.entries??[])];
     const classes=["dispatch-time-slot",time>regularEnd?"is-late":"",
       dropTarget===dayTime?"dispatch-drop-target":""].filter(Boolean).join(" ");
     return <div key={time} className={classes} data-day={day.date} data-slot={time} {...orderDropZone(day.date,time)}>
-      {(!entries.length||canWriteOrder||tasks?.add) && <div className="dispatch-slot-header">
-        {!entries.length && <time dateTime={dayTime}>{time}</time>}
-        {canWriteOrder && <button type="button" className="dispatch-slot-order" disabled={busy}
-          aria-label={"Nová objednávka " + day.date + " " + time} title="Nová objednávka betonu"
-          onClick={() => openNewOrder(day.date,time)}>▣</button>}
-        {tasks?.add}
+      {!entries.length && <div className="dispatch-slot-header">
+        <time dateTime={dayTime}>{time}</time>
+        {controls}
       </div>}
       {contents.length > 0 && <div className="dispatch-slot-entries">{contents}</div>}
     </div>;
@@ -217,7 +318,7 @@ export function WeekBoard({organization,plants,permissions,canCreate,request,rev
       <div className="dispatch-column-slots">{times.map(time => timeCell(day,time,renderTask))}</div>
       {(orders.length>0 || canWriteOrder || tasks?.entries.length || tasks?.add) && <div className="dispatch-outside">
         <h3>Mimo běžný rozvrh</h3>
-        {orders.map(card)}{tasks?.entries}
+        {orders.map(order=>card(order))}{tasks?.entries}
         {canWriteOrder && <button type="button" className="dispatch-anytime-add" disabled={busy}
           aria-label={"Nová objednávka mimo rozvrh "+day.date} onClick={() => openNewOrder(day.date)}>+ Objednávka mimo rozvrh</button>}
         {tasks?.add}
@@ -311,6 +412,15 @@ export function WeekBoard({organization,plants,permissions,canCreate,request,rev
         </details>
       </div>
     </div>
+    {!!currentReminders?.count && <details className="dispatch-reminders">
+      <summary><span role="status">Dodávky po termínu bez zahájení · {currentReminders.count}</span></summary>
+      <ul>{currentReminders.orders.map(order => <li key={order.id}>
+        <button type="button" onClick={()=>onOpen(order.id)}>
+          {displayDate(order.scheduled_local.slice(0,10))} · {order.scheduled_local.slice(11)} · {order.customer_name}
+        </button>
+      </li>)}</ul>
+      {currentReminders.count>currentReminders.orders.length && <p>Zobrazeno {currentReminders.orders.length} nejstarších dodávek.</p>}
+    </details>}
     {prefNotice && <p role="status">{prefNotice}</p>}
     {prefError && <p role="alert" className="erp-alert">{prefError}</p>}
     {error && <p role="alert" className="erp-alert">{error}</p>}

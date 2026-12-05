@@ -1,5 +1,57 @@
 # Autonomous continuation / Start here
 
+## End-to-end dispatcher rehearsal
+
+Run the extended shift browser scenario in an isolated database. It signs in the owner and plant-scoped dispatcher using independent sessions, runs orders with and without a supplier pump, records real-form material reservations and batches, and looks up the resulting employee history. A dispatcher-led pilot with verified operational records remains a separate acceptance step.
+
+## Training data and staff activity
+
+Open the local DEMO organization to explore the calendar, customer directory, catalog, calculations, transport, warehouse and production with synthetic records. In Správa systému → Zaměstnanci, select a username to see the account, role, plant access, effective permissions and history. The request history is visible with audit permission.
+
+Workspace badges show eligible audit events from other users. The open workspace checks for changes every five seconds and clears a badge when its section is opened. Read state is stored in the browser per account and organization.
+
+## Dispatch reminders and training scenario
+
+The organization selector keeps the selected organization in the URL. A link with the organization query parameter opens DEMO directly for an account with access.
+
+The active day and week calendars refresh due, unstarted delivery reminders every 30 seconds. Open the reminder to see the order. The local organization DEMO · Výuková betonárna contains one synthetic plant and a two-week training scenario.
+
+## Payment star and occupied minutes
+
+The calendar shows a grey payment star beside the phone until verified evidence is available. See ERP development for the receivables CSV preview and import. To book another delivery beside 20:00, use a free minute such as 20:01. Occupied rows keep their task shortcut in the card footer.
+
+## Dispatch status badges
+
+The pump row is red while supplier confirmation is pending and green once confirmed. It displays the pump label and, when available, the boom length.
+
+Calendar headers show the delivery time, customer, and phone. The product row shows the saved consistency, class, specialization, fraction and volume. The lower left shows winter mode, warnings and an authorized view of the existing manual customer rating. Tooltips open on hover or keyboard focus. The saved net total stays on the right.
+
+## Compact dispatch cards
+
+In the day and week views, the card shows the scheduled time, company, short concrete class, ordered fraction, volume, delivery phone and the saved net order total. Open the order for the full product specification and item breakdown.
+
+## ZEMAN consumption in Production
+
+The material chart also offers a CZK view when a matching Defbeton base price is marked with a verified public source. The price and its source appear in the chart. The recipe view shows the corresponding estimate per cubic metre.
+
+Open Výroba → ZEMAN · Receptury a spotřeba for historical kg/m³, a volume estimate and a monthly actual-versus-recipe comparison. See [ERP development](ERP-DEVELOPMENT.md) for staging and importing another month.
+
+## Local ZEMAN exports
+
+Place private report files under the ignored `data/` directory. Initial local inspection identified three monthly PDF report layouts. See [the roadmap](ROADMAP.md) for the read-only discovery scope.
+
+## Local database backups
+
+Windows Task Scheduler runs Betonarka-Manager Database Backup daily at 19:00 local time while the Windows account is signed in. Encrypted PostgreSQL archives are stored under the Windows profile on C:, a separate physical disk from the WSL data on D:. See [ERP development](ERP-DEVELOPMENT.md) for a manual run and isolated restore test. The next recovery step is an off-device copy and a portable recovery key kept separately.
+
+## Dispatch shift verification
+
+The order calendar and Transport refresh their shared order and trip data after a save in the same browser session. The isolated browser shift scenario covers deliveries with no pump and with a supplier pump. The remaining operator check is to walk through the same workflow together with a DefBeton dispatcher.
+
+## ERP color theme
+
+Use Tmavý režim at the top of the ERP or sign-in page to switch themes. The browser remembers the choice, including across page reloads and sign-in. Light is the default.
+
 ## 2026-12-03 — Clear order times and late slots
 
 The local day and week views show hourly rows from 06:00 through 18:00. An occupied row shows each order's exact time on its card and expands only within its day column. Add a later delivery using Objednávka mimo rozvrh. The plan appends a row at its saved time for that day. Dropping onto a time row proposes that row's time. Dropping onto a day heading keeps the current time.

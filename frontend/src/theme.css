@@ -1,0 +1,63 @@
+@media screen {
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --erp-ink: #edf5ef;
+    --erp-muted: #b7c8bd;
+    --erp-surface: #18231e;
+    --erp-soft: #111915;
+    --erp-line: #35493f;
+    --erp-green: #9be0bb;
+
+    --erp-theme-ink: var(--erp-ink);
+    --erp-theme-muted: var(--erp-muted);
+    --erp-theme-surface: var(--erp-surface);
+    --erp-theme-soft: var(--erp-soft);
+    --erp-theme-line: var(--erp-line);
+    --erp-theme-green: var(--erp-green);
+
+    --erp-theme-panel: #1c2822;
+    --erp-theme-subtle: #1f2d26;
+    --erp-theme-control: #26372e;
+    --erp-theme-outline: #587264;
+    --erp-theme-header: #25382f;
+    --erp-theme-selected: #2b493a;
+    --erp-theme-accent-line: #80ba9e;
+    --erp-theme-primary: #235d46;
+    --erp-theme-primary-hover: #194733;
+    --erp-theme-success-bg: #1d392b;
+    --erp-theme-success-ink: #bff1d1;
+    --erp-theme-info-bg: #203d4b;
+    --erp-theme-info-ink: #c5eafb;
+    --erp-theme-cancelled-bg: #293630;
+    --erp-theme-warning-bg: #433219;
+    --erp-theme-warning-ink: #ffda95;
+    --erp-theme-warning-line: #b58b51;
+    --erp-theme-error-bg: #3b2425;
+    --erp-theme-error-ink: #ffb9b0;
+    --erp-theme-error-line: #815855;
+    --erp-theme-pink-bg: #462d3a;
+    --erp-theme-pink-line: #c47b9a;
+    --erp-theme-focus: #a6e7c4;
+    --erp-theme-backdrop: rgb(0 0 0 / .62);
+  }
+}
+
+.erp-auth-header, .erp-topbar {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+}
+.erp-auth-header { justify-content: space-between; flex-wrap: wrap; }
+.erp-topbar { justify-content: flex-end; margin-bottom: .65rem; }
+.erp-button.erp-theme-toggle {
+  min-height: 34px;
+  padding: .3rem .6rem;
+  gap: .35rem;
+  font-size: .79rem;
+  white-space: nowrap;
+}
+.erp-theme-toggle span { font-size: 1.15em; line-height: 1; }
+.erp-theme-toggle[aria-pressed="true"] { background: var(--erp-theme-selected, #e2eee6); }
+@media print {
+  .erp-theme-toggle, .erp-topbar { display: none; }
+}

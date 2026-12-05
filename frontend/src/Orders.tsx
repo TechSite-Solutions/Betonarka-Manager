@@ -15,7 +15,7 @@ type Customer={sites:{id:string;name:string;address:string}[];contacts:{id:strin
 type Order={id:string;version:number;status:string;scheduled_local:string;timezone:string;plant_name:string;plant_id:string;customer_name:string;customer_code:string;total:string;created_by:string;pump_confirmation:PumpConfirmation;dispatch_summary?:{address:string;items:string[]}};
 type HistorySnapshot = {
   status?:string; scheduled_at?:string; confirmed_at?:string|null; pump_confirmation?:PumpConfirmation;
-  changed_delivery_fields?:string[]; delivery_values?:Record<string,string|number|null>;
+  changed_delivery_fields?:string[]; delivery_values?:Record<string,string|number|boolean|null>;
 };
 type OrderHistoryEntry = {
   action:string; actor:string; created_at:string; before:HistorySnapshot; after:HistorySnapshot;
@@ -31,7 +31,7 @@ const historyScheduleFormat=new Intl.DateTimeFormat("cs-CZ",{
 const deliveryHistoryLabels = new Map([
   ["site_id","stavba"], ["site_name","stavba"], ["address","adresa stavby"],
   ["contact_id","kontaktní osoba"], ["contact_name","kontaktní osoba"], ["phone","telefon"], ["email","e-mail"],
-  ["fraction","frakce"], ["pump_type","typ čerpadla"], ["pump_length","délka ramene čerpadla"], ["notes","poznámka k dodání"], ["pump_notes","poznámka k čerpadlu"],
+  ["fraction","frakce"], ["pump_type","typ čerpadla"], ["pump_length","délka ramene čerpadla"], ["notes","poznámka k dodání"], ["pump_notes","poznámka k čerpadlu"], ["winter_mix","zimní režim"],
 ]);
 
 function historySummary({action,before,after}:OrderHistoryEntry) {
@@ -61,7 +61,8 @@ function historySummary({action,before,after}:OrderHistoryEntry) {
   }
 }
 
-function deliveryHistoryValue(field:string,value:string|number|null|undefined) {
+function deliveryHistoryValue(field:string,value:string|number|boolean|null|undefined) {
+  if(field==="winter_mix"&&typeof value==="boolean")return value?"Zapnuto":"Vypnuto";
   if(value===null||value==="")return "Neuvedeno";
   if(field==="pump_type"&&typeof value==="string"&&Object.hasOwn(pumpLabels,value))return pumpLabels[value];
   if(field==="pump_length"&&typeof value==="number")return value.toLocaleString("cs-CZ")+" m";
@@ -91,7 +92,7 @@ function OrderHistoryChanges({entry}:{entry:OrderHistoryEntry}) {
     compare("Potvrzení zákazníkem",before.confirmed_at?"Potvrzeno":"Bez potvrzení",after.confirmed_at?"Potvrzeno":"Bez potvrzení");
   }
   if(action==="order.delivery_changed") {
-    for(const field of ["fraction","pump_type","pump_length"]) {
+    for(const field of ["fraction","pump_type","pump_length","winter_mix"]) {
       if(!after.changed_delivery_fields?.includes(field))continue;
       const previous=deliveryHistoryValue(field,before.delivery_values?.[field]);
       const next=deliveryHistoryValue(field,after.delivery_values?.[field]);
@@ -115,7 +116,10 @@ function OrderHistoryChanges({entry}:{entry:OrderHistoryEntry}) {
   </>;
 }
 
-export function Orders({organization,plants,permissions,canCreate,dispatchEnabled,plannerView,request}:{organization:string;plants:Plant[];permissions:string[];canCreate:boolean;dispatchEnabled:boolean;plannerView?:PlannerView;request:Request}){
+export function Orders({organization,plants,permissions,canCreate,dispatchEnabled,plannerView,revision,onRefresh,request}:{
+  organization:string;plants:Plant[];permissions:string[];canCreate:boolean;dispatchEnabled:boolean;
+  plannerView?:PlannerView;revision:number;onRefresh:()=>void;request:Request;
+}){
   const base="/api/v1/organizations/"+organization+"/";
   const endpoint=base+"orders/";
   const write=permissions.includes("orders.write");
@@ -129,7 +133,6 @@ export function Orders({organization,plants,permissions,canCreate,dispatchEnable
   const [rows,setRows]=useState<Page|null>(null);
   const [selected,setSelected]=useState("");
   const [detail,setDetail]=useState<Detail|null>(null);
-  const [revision,setRevision]=useState(0);
   const [focusDay,setFocusDay]=useState<{date:string}>();
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -160,7 +163,7 @@ export function Orders({organization,plants,permissions,canCreate,dispatchEnable
     if (!busy) begin("quick", id, local);
   }
   function selectCreated(order: Pick<Detail,"id"|"scheduled_local">) {
-    setCreating(false); setCalc(null); setCustomer(null); setSelected(order.id); setRevision(value => value + 1);
+    setCreating(false); setCalc(null); setCustomer(null); setSelected(order.id); onRefresh();
     if(plannerView)setFocusDay({date:order.scheduled_local.slice(0,10)});
   }
   useEffect(() => {
@@ -210,7 +213,7 @@ export function Orders({organization,plants,permissions,canCreate,dispatchEnable
     editing&&canEdit?(editing==="schedule"?"Rychlý přesun objednávky":"Upravit objednávku betonu"):
       "Objednávka betonu · zobrazení";
   function onEdited(updated:Detail){
-    setMoveProposal(null);setEditing(null);setDetail(updated);setRevision(value=>value+1);
+    setMoveProposal(null);setEditing(null);setDetail(updated);onRefresh();
     if(plannerView&&updated.scheduled_local!==openDetail?.scheduled_local)
       setFocusDay({date:updated.scheduled_local.slice(0,10)});
   }
@@ -278,7 +281,7 @@ export function Orders({organization,plants,permissions,canCreate,dispatchEnable
           <button disabled={busy}>Vytvořit rozpracovanou objednávku</button></>}
         <button type="button" disabled={busy} onClick={closeOrder}>Zrušit</button>
       </form>:staleDrop?<><p role="alert" className="crm-error">Objednávka se mezitím změnila. Přesun opakujte po obnovení plánu.</p>
-        <div className="planner-dialog-actions"><button type="button" onClick={()=>{closeOrder();setRevision(value=>value+1);}}>Obnovit plán</button></div></>:
+        <div className="planner-dialog-actions"><button type="button" onClick={()=>{closeOrder();onRefresh();}}>Obnovit plán</button></div></>:
         openDetail&&detail?editing&&canEdit?<OrderEditor
         key={detail.id+editing} url={endpoint+detail.id+"/"} order={detail} canEditDelivery={deliveryWrite&&editing==="order"}
         canPlan={plan} quick={editing==="schedule"} moveTo={moveProposal?.when}
@@ -324,6 +327,7 @@ export function Orders({organization,plants,permissions,canCreate,dispatchEnable
           <label>E-mail<input value={detail.delivery.email} readOnly /></label>
           {detail.delivery.notes&&<label>Poznámka (obsluha / řidič)<textarea rows={2} value={detail.delivery.notes} readOnly /></label>}
         </fieldset>
+        {!repeating&&detail.delivery.winter_mix&&<p className="planner-note">Zimní režim</p>}
         {!repeating&&detail.pump_confirmation!=="not_required"&&<section aria-label="Potvrzení čerpadla"
           className={"pump-state pump-state-"+detail.pump_confirmation}>
           <div><strong>Čerpadlo od dodavatele</strong>

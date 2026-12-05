@@ -1,5 +1,49 @@
 # Current project checkpoint
 
+## Fresh production and stock views
+
+The production queue, job availability and warehouse balances reload when users open their modules. Draft state is retained across workspace navigation. The browser shift scenario covers the complete synthetic workflow and employee activity across two sessions.
+
+## Local training and staff oversight
+
+The local DEMO contains 15 customers, 30 orders, 12 products, 33 calculations, seven trips, six storage locations and purchase receipts, four recipes, three production jobs, one batch and six months of synthetic ZEMAN analytics.
+
+Administration includes an organization-scoped employee profile and a request history with successful and failed outcomes. The profile uses existing membership data. Background traffic is excluded from the request history, which covers recognized write routes, sessions and selected sensitive views from the point the feature is enabled.
+
+Organization links and reloads resolve the requested organization against the authenticated session memberships.
+
+Dispatch now shows due deliveries without a recorded production batch or departure. Local training data is held in its own organization and follows the normal order and transport workflow.
+
+The day and week calendars show adjacent bookings by exact minute and reject new or moved orders at an occupied minute on the same plant. The header payment star reads from the latest verified receivables snapshot when the user has commercial access.
+
+Supplier pump status is indicated by the color of the full pump row in the calendar card, with status text available to screen readers.
+
+Calendar cards use red pending and green confirmed supplier pump rows, a saved winter flag and warning explanations.
+
+Day and week dispatch cards show the saved delivery contact, order fraction and net total alongside a short concrete description. The authenticated order scope applies to these fields.
+
+## ZEMAN monthly analytics
+
+ZEMAN can now value the matched material lines using public Defbeton catalog prices. The production analytics view uses the current documented reference price against historical quantities.
+
+The production screen displays locally imported plant-scoped monthly reports and volume-weighted historical recipe estimates. The graph uses the actual and recipe columns from the material consumption report.
+
+## ZEMAN report discovery
+
+Private source PDFs are available locally for reconciliation and import into the monthly analytics view.
+
+## Local encrypted database backup
+
+The installed Windows task produced an encrypted copy of the running ERP PostgreSQL database on C:. The archive decrypted and restored into a temporary PostgreSQL 17 container without network access. The source and restored counts matched for migrations, plants, orders and audit entries. The recovery identity is protected by the current Windows user account.
+
+## Dispatch shift workflow
+
+Planning an order and confirming a supplier pump refresh the existing Transport view. Recording departure, delivery and return refreshes the order calendar. Timetable and fulfillment reads retain their existing plant and organization scope.
+
+## ERP color theme
+
+The signed-in ERP and its sign-in page have a Czech dark-mode toggle. The browser stores the preference. The shared palette covers the workspace, module panels, calendar cards, dialogs, native form controls and state indicators.
+
 ## 2026-12-03 — Clear order times and late slots
 
 Day and week views use hourly rows through 18:00. Occupied rows show the exact time on each order card and grow independently by day. Orders or timed tasks after 18:00 add a row at their actual time in the relevant column. Users can enter any minute in the order form, including later deliveries through the out-of-hours action. Drag review uses the target row's time.
