@@ -177,6 +177,23 @@ class LegacyBrowserAcceptance(LiveServerTestCase):
                 }"""))
                 expect(weekend.get_by_role("button", name=self.customer.name, exact=False)).to_be_visible()
                 expect(week.locator(".dispatch-column")).to_have_count(7)
+                weather = week.get_by_role("button", name="Počasí "+monday, exact=True)
+                expect(week.locator(".dispatch-weather-button")).to_have_count(7)
+                self.assertTrue(weather.evaluate("""button => {
+                    const heading = button.parentElement.querySelector('.dispatch-column-heading');
+                    const name = heading.querySelector('strong').getBoundingClientRect();
+                    const date = heading.querySelector('time').getBoundingClientRect();
+                    const forecast = button.getBoundingClientRect();
+                    return forecast.width > 0 && name.right <= forecast.left + 1 &&
+                        forecast.right <= date.left + 1 && !heading.contains(button);
+                }"""))
+                weather.click()
+                weather_dialog = page.get_by_role("dialog", name="Počasí · 4. ledna 2027")
+                expect(weather_dialog).to_be_visible()
+                expect(weather_dialog.get_by_role("status")).to_contain_text("Předpověď není dostupná")
+                page.keyboard.press("Escape")
+                expect(weather_dialog).to_be_hidden()
+                expect(week.locator(".dispatch-column")).to_have_count(7)
                 expect(weekend.locator("..").locator(".dispatch-time-slot")).to_have_count(13)
                 expect(week.locator('[data-slot="18:00"]')).to_have_count(7)
                 expect(week.locator('[data-slot="18:30"]')).to_have_count(0)
