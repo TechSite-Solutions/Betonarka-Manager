@@ -3,6 +3,11 @@ on:
   push:
     branches:
       - feature/czech-interface
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/dependabot.yml'
+      - '.github/workflows/validate-czech-ui.yml'
   workflow_dispatch:
 
 permissions:
