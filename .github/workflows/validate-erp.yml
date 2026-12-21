@@ -1,7 +1,7 @@
 name: Validate ERP foundation
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/erp-foundation]
   push:
     branches: [feature/erp-foundation]
 permissions:
@@ -41,6 +41,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
+      - name: Check Python dependency consistency
+        run: python -m pip check
       - run: python manage.py check
       - run: python manage.py migrate --noinput
       - run: python manage.py makemigrations --check --dry-run
@@ -56,7 +58,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: npm install
+      - name: Install frontend dependencies
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - name: Check frontend dependency consistency
+        run: npm ls --all
       - run: npm run build
   compose:
     runs-on: ubuntu-latest
@@ -113,7 +119,10 @@ jobs:
           node-version: "22"
       - run: pip install -r backend/requirements.txt playwright==1.65.3
       - run: python -m playwright install --with-deps chromium
-      - run: npm install --prefix frontend
+      - name: Install frontend dependencies for browser acceptance
+        working-directory: frontend
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
       - name: Synthetic Chromium acceptance against Django and PostgreSQL
         working-directory: backend
         run: python manage.py test orders.browser_acceptance -v 2
