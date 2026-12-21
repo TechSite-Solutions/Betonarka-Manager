@@ -1,5 +1,25 @@
 # Development change history
 
+## 2026-12-21 — Dependency maintenance (separate from product roadmap)
+
+Dependabot activated through PRs #5 and #6; default-branch config is live.
+Five update ecosystems/targets ran successfully; eight automated PRs #7–14
+were observed. #7–13 had green individual CI, #14 failed frontend and
+isolated Compose with TS2882 CSS side-effect import errors. No dependency
+upgrade accepted; keep Django 5.2 LTS / Node 22 / PostgreSQL 17 boundaries
+and review major upgrades separately. ERP baseline
+`e3b19bfac8eecb766c4f4761dac866774720b8a0` passed CI
+[50802749610](https://github.com/TechSite-Solutions/Betonarka-Manager/actions/runs/50802749610).
+New read-only dependency-audit workflow resolves clean Python 3.12 and
+Node 22 environments, audits all resolved packages, exports JSON results
+and candidate locks as artifacts; no automatic fix, install-policy change,
+or deployment. Exact new-head audit and application CI pending. Lock
+candidates are NOT committed runtime locks; review Linux/Windows
+compatibility, audit findings, and reproduce full CI using reviewed locks
+before enforcement. See [DEPENDENCY_AUDIT.md](DEPENDENCY_AUDIT.md).
+The product roadmap/gate remains unchanged. No demo modifications.
+
+
 2026-12-02 — Phase 4K.3 validation hardening (including explicit depth 32 and standalone parser 15/15): reject malformed/nonrepresentable JSON before shared mutation handlers, synthetic regression cases; CI checks both Compose configurations and executes isolated backend/frontend jobs. Newer intermediate 4J CI evidence recorded. V-4K still blocked pending exact-head execution.
 
 2026-12-02 — autonomous documentation baseline: independent requirements, decisions, status, roadmap, handover, test evidence, database/API source indices and updated legacy/deployment entry points. No application behavior change. Source baseline 751b3702a6232c261f451d36684e75fcb750d99e; exact-head CI still unconfirmed.

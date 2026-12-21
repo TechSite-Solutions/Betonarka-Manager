@@ -2,6 +2,8 @@
 
 No deadlines or percentage invented. Status: IMPLEMENTED = code exists; VERIFIED = observed specified test evidence at recorded SHA, not production acceptance; BLOCKED = required gate not observed; PLANNED = not accepted. Read PROJECT_STATUS first. Existing historical phase labels retained; new task IDs below organize future work without claiming prior approval of exact sequencing.
 
+Maintenance track (does not advance product gates): [Dependency audit and lock baseline](DEPENDENCY_AUDIT.md) — Dependabot VERIFIED; audit workflow IMPLEMENTED, exact-head audit pending; committed locks and enforcement PLANNED.
+
 | Task | Status | Scope and acceptance gate | Dependencies |
 |---|---|---|---|
 | F-00 | IMPLEMENTED | Phase 0 isolated scaffold and modular design | — |
