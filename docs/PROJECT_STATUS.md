@@ -1,5 +1,25 @@
 # Current project checkpoint
 
+## 2026-12-21 — Dependency maintenance (separate from product roadmap)
+
+Dependabot activated through PRs #5 and #6; default-branch config is live.
+Five update ecosystems/targets ran successfully; eight automated PRs #7–14
+were observed. #7–13 had green individual CI, #14 failed frontend and
+isolated Compose with TS2882 CSS side-effect import errors. No dependency
+upgrade accepted; keep Django 5.2 LTS / Node 22 / PostgreSQL 17 boundaries
+and review major upgrades separately. ERP baseline
+`e3b19bfac8eecb766c4f4761dac866774720b8a0` passed CI
+[50802749610](https://github.com/TechSite-Solutions/Betonarka-Manager/actions/runs/50802749610).
+New read-only dependency-audit workflow resolves clean Python 3.12 and
+Node 22 environments, audits all resolved packages, exports JSON results
+and candidate locks as artifacts; no automatic fix, install-policy change,
+or deployment. Exact new-head audit and application CI pending. Lock
+candidates are NOT committed runtime locks; review Linux/Windows
+compatibility, audit findings, and reproduce full CI using reviewed locks
+before enforcement. See [DEPENDENCY_AUDIT.md](DEPENDENCY_AUDIT.md).
+The product roadmap/gate remains unchanged. No demo modifications.
+
+
 ## 2026-12-03 — O-02B.3 core acceptance VERIFIED; final grade UX and coverage refinement
 Exact tested SHA `60eda06156bb1d905ada43e87e39427a6c02bc8c`: [run 47129077217](https://github.com/TechSite-Solutions/Betonarka-Manager/actions/runs/47129077217) and [run 47129065270](https://github.com/TechSite-Solutions/Betonarka-Manager/actions/runs/47129065270) completed SUCCESS all four jobs. Native 169/169 in 34.172s (job 144333493706), isolated 169/169 in 26.851s (job 144333494145), six parser tests per build, Compose exits 0/0. Chromium 7/7 in 35.251s (job 144333493935) and 30.788s (job 144333445094), both B.3 booking markers; observed concurrent distinct-resource grade cap and actual upgrade with historical record preserved. Added one-click quantity suggestion (minimum of current selected-grade remaining, aggregate remaining and selected mixer capacity, in integer thousandths), per-grade remaining hint, revision-scoped grade data and same-order refresh; no automatic booking or capacity/availability guarantee. Extended existing grade booking tests, not new redundant browser methods: foreign/nonconcrete/reader denial, partial delivery reopens only the affected grade, and browser suggestion 6, 8, 2 with no writes before submit. Expected 169 backend, 7 browser; exact new-code CI pending. No new migration, no production/stock/finance changes. O-02C design prepared below; implement only after this final B.3 checkpoint is green. Preserve main and gh-pages; no merge/deploy.
 

@@ -1,5 +1,25 @@
 # Validation and evidence
 
+## 2026-12-21 — Dependency maintenance (separate from product roadmap)
+
+Dependabot activated through PRs #5 and #6; default-branch config is live.
+Five update ecosystems/targets ran successfully; eight automated PRs #7–14
+were observed. #7–13 had green individual CI, #14 failed frontend and
+isolated Compose with TS2882 CSS side-effect import errors. No dependency
+upgrade accepted; keep Django 5.2 LTS / Node 22 / PostgreSQL 17 boundaries
+and review major upgrades separately. ERP baseline
+`e3b19bfac8eecb766c4f4761dac866774720b8a0` passed CI
+[50802749610](https://github.com/TechSite-Solutions/Betonarka-Manager/actions/runs/50802749610).
+New read-only dependency-audit workflow resolves clean Python 3.12 and
+Node 22 environments, audits all resolved packages, exports JSON results
+and candidate locks as artifacts; no automatic fix, install-policy change,
+or deployment. Exact new-head audit and application CI pending. Lock
+candidates are NOT committed runtime locks; review Linux/Windows
+compatibility, audit findings, and reproduce full CI using reviewed locks
+before enforcement. See [DEPENDENCY_AUDIT.md](DEPENDENCY_AUDIT.md).
+The product roadmap/gate remains unchanged. No demo modifications.
+
+
 ## Current gate — O-02B.3 final UX validation pending
 
 ## 2026-12-03 — O-02B.3 core acceptance VERIFIED; final grade UX and coverage refinement

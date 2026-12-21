@@ -1,0 +1,86 @@
+name: ERP dependency security and lock candidates
+
+on:
+  pull_request:
+    branches: [feature/erp-foundation, main]
+  push:
+    branches: [feature/erp-foundation]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-audit-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Resolve runtime dependencies in clean environment
+        run: |
+          mkdir -p "$RUNNER_TEMP/python-evidence"
+          python -m venv "$RUNNER_TEMP/runtime"
+          "$RUNNER_TEMP/runtime/bin/python" -m pip install -r backend/requirements.txt
+          "$RUNNER_TEMP/runtime/bin/python" -m pip check
+          "$RUNNER_TEMP/runtime/bin/python" -m pip freeze > "$RUNNER_TEMP/python-evidence/requirements.lock.txt"
+          "$RUNNER_TEMP/runtime/bin/python" --version > "$RUNNER_TEMP/python-evidence/runtime.txt"
+          "$RUNNER_TEMP/runtime/bin/python" -m pip --version >> "$RUNNER_TEMP/python-evidence/runtime.txt"
+      - name: Audit resolved versions (fail on findings or audit errors)
+        run: |
+          python -m venv "$RUNNER_TEMP/auditor"
+          "$RUNNER_TEMP/auditor/bin/python" -m pip install pip-audit==2.9.0
+          "$RUNNER_TEMP/auditor/bin/pip-audit" --version >> "$RUNNER_TEMP/python-evidence/runtime.txt"
+          "$RUNNER_TEMP/auditor/bin/pip-audit" --no-deps --disable-pip -r "$RUNNER_TEMP/python-evidence/requirements.lock.txt" --format json --output "$RUNNER_TEMP/python-evidence/pip-audit.json"
+      - name: Upload Python candidate and audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-dependency-evidence
+          path: ${{ runner.temp }}/python-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+  npm-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Resolve frontend dependency lock
+        run: |
+          mkdir -p "$RUNNER_TEMP/npm-evidence"
+          if [ -f package-lock.json ]; then
+            npm ci --ignore-scripts --no-audit
+          else
+            npm install --package-lock-only --ignore-scripts --no-audit
+            npm ci --ignore-scripts --no-audit
+          fi
+          cp package-lock.json "$RUNNER_TEMP/npm-evidence/package-lock.json"
+          node --version > "$RUNNER_TEMP/npm-evidence/runtime.txt"
+          npm --version >> "$RUNNER_TEMP/npm-evidence/runtime.txt"
+      - name: Audit resolved versions (fail on findings or audit errors)
+        run: npm audit --audit-level=low --json > "$RUNNER_TEMP/npm-evidence/npm-audit.json"
+      - name: Upload npm candidate and audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-dependency-evidence
+          path: ${{ runner.temp }}/npm-evidence/
+          if-no-files-found: warn
+          retention-days: 14
